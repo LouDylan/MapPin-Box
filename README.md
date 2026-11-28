@@ -73,6 +73,18 @@ node --test tests/*.test.mjs
 cargo +stable test --locked --manifest-path firmware/model/Cargo.toml
 ```
 
+### 清理本地编译缓存
+
+固件和实验项目的编译缓存可能占用数 GiB。先在仓库根目录运行以下命令，预览待清理的路径。
+
+```sh
+git clean -ndX -- firmware/target 'firmware/target-*' \
+  tools/bluetooth-pan-probe/build tools/bluetooth-pan-probe/location/target \
+  tools/usb-ncm-probe/build tools/usb-ncm-probe/location/target
+```
+
+需要保留实验项目 `build/` 下的烧录镜像时，先将镜像另存。确认路径后，把 `-ndX` 改为 `-fdX` 执行清理。下次编译会重建缓存。`build-output/` 中的固件和 `.private/` 中的本地资料会保留。
+
 ## 项目结构
 
 | 目录或文件 | 内容 |
