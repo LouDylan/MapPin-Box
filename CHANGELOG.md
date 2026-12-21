@@ -2,7 +2,7 @@
 
 All notable changes to **MapPin-Box** are documented in this file.
 
-## [Unreleased]
+## [0.15.0] - 2026-12-21
 
 ### Added
 - Bilingual English (`README.md`) and Simplified Chinese (`README.zh-CN.md`) documentation, architecture diagram, comparison matrix, and hardware BOM.
