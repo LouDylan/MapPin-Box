@@ -1,6 +1,6 @@
 # Enigma
 
-Waypin Box 使用 Enigma 的嵌入式串口配对协议、定位类型和持久化存储模块。源码来自 [Enigma 的固定提交](https://github.com/bruce-shi/enigma/tree/b50eb62b15f82ca42ebd427dcd7506e427a937ca)，按原路径保留如下文件。
+MapPin-Box 使用 Enigma 的嵌入式串口配对协议、定位类型和持久化存储模块。源码来自 [Enigma 的固定提交](https://github.com/bruce-shi/enigma/tree/b50eb62b15f82ca42ebd427dcd7506e427a937ca)，按原路径保留如下文件。
 
 - `apps/embedded/bridge-protocol/`
 - `apps/embedded/core/`

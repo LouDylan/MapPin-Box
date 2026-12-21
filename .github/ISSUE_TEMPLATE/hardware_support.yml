@@ -1,0 +1,34 @@
+name: Board / Hardware Support Request
+description: Request or propose support for another ESP32 / ESP32-S3 board
+title: "[Hardware]: "
+labels: ["hardware"]
+body:
+  - type: input
+    id: board_name
+    attributes:
+      label: Board Name & Product Link
+      placeholder: "e.g., Seeed XIAO ESP32-S3 / LilyGO T-Display-S3"
+    validations:
+      required: true
+  - type: input
+    id: specs
+    attributes:
+      label: Chip, Flash & PSRAM Specs
+      description: MapPin-Box currently requires 16 MB Flash and 8 MB PSRAM.
+      placeholder: "e.g., ESP32-S3, 16MB QIO Flash, 8MB OPI PSRAM"
+    validations:
+      required: true
+  - type: textarea
+    id: pins
+    attributes:
+      label: GPIO Pin Mapping (if known)
+      placeholder: |
+        - BOOT button GPIO:
+        - Status LED / WS2812 GPIO:
+        - USB-UART TX / RX or Native USB-Serial/JTAG:
+  - type: checkboxes
+    id: test_willing
+    attributes:
+      label: Hardware Testing
+      options:
+        - label: I own this board and can test pre-release firmware builds.

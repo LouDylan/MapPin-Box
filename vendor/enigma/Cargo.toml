@@ -1,4 +1,4 @@
-# The upstream workspace reduced to the two crates used by Waypin Box.
+# The upstream workspace reduced to the two crates used by MapPin-Box.
 [workspace]
 members = ["apps/embedded/bridge-protocol", "apps/embedded/core"]
 resolver = "2"

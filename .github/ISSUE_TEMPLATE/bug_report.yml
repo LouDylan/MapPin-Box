@@ -1,0 +1,61 @@
+name: Bug Report
+description: Report a firmware, Web UI, Bluetooth/Wi-Fi, or setup CLI issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: board
+    attributes:
+      label: Hardware Board
+      options:
+        - Waveshare ESP32-WROVER-E (16MB/8MB)
+        - ESP32-S3 N16R8
+        - Other (specify below)
+    validations:
+      required: true
+  - type: input
+    id: firmware_version
+    attributes:
+      label: Firmware Version
+      placeholder: "e.g., v0.14.5 or commit hash"
+    validations:
+      required: true
+  - type: input
+    id: ios_version
+    attributes:
+      label: iPhone Model & iOS Version
+      placeholder: "e.g., iPhone 15 Pro / iOS 27.0.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: host_os
+    attributes:
+      label: Host OS (if using setup/flash CLI)
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - None (Web Flasher / Wireless only)
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Flash board with ...
+        2. Connect over Bluetooth / Wi-Fi ...
+        3. Open http://mappin.local/ and ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Serial Logs / Diagnostics (Redact personal keys & pairing secrets!)
+      description: Output from `mappin.py monitor` or Settings → Export Diagnostics. Never paste `.mappinbackup` files or API keys.
+      render: shell
