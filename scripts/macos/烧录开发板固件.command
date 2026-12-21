@@ -1,6 +1,6 @@
 #!/bin/zsh
 set -eu
-dir=${0:A:h}
+dir=${0:A:h:h:h}
 cd "$dir"
 source "$dir/tools/esp-env.sh"
 image="$dir/firmware/build-output"
