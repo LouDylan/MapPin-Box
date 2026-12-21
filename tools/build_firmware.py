@@ -35,12 +35,28 @@ def ensure_pan_idf_checkout(commit: str) -> None:
         subprocess.run(["git", "branch", "-f", "mappin-pan-sdk", commit], cwd=repo, check=False)
 
 
+def write_partition_defaults() -> Path:
+    """Write a generated sdkconfig fragment with an absolute partitions.csv path."""
+    target_dir = FIRMWARE / "target"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    generated = target_dir / "sdkconfig.partitions.defaults"
+    partitions = (FIRMWARE / "partitions.csv").resolve().as_posix()
+    generated.write_text(
+        f'CONFIG_PARTITION_TABLE_CUSTOM=y\nCONFIG_PARTITION_TABLE_CUSTOM_FILENAME="{partitions}"\n',
+        encoding="utf-8",
+    )
+    return generated
+
+
 def build(chip: str) -> tuple[Path, Path]:
     executable = sdk_build = None
     command = ["cargo", "+esp", "build", "--release", "--locked", "--target",
                f"xtensa-{chip}-espidf",
                "--message-format=json-render-diagnostics"]
     env = dict(os.environ, MCU=chip)
+    partition_defaults = write_partition_defaults()
+    base_defaults = env.get("ESP_IDF_SDKCONFIG_DEFAULTS", "sdkconfig.defaults")
+    env["ESP_IDF_SDKCONFIG_DEFAULTS"] = f"{base_defaults};{partition_defaults.as_posix()}"
     if chip == "esp32":
         idf_version = env.setdefault("ESP_IDF_VERSION", PAN_IDF)
         if idf_version.startswith("commit:") and not env.get("IDF_PATH"):
