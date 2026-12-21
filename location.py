@@ -12,18 +12,15 @@ from pymobiledevice3.services.dvt.instruments.location_simulation import Locatio
 
 from wifi_transport import wifi_rsd
 
-from phones import resolve_udid
+from phones import ensure_developer_image, resolve_udid
 
 
 async def run(args):
     args.udid = await resolve_udid(args.udid, args.transport)
     if getattr(args, 'prepare', False) and args.transport == 'usb':
-        from pymobiledevice3.lockdown import create_using_usbmux
-        from pymobiledevice3.services.mobile_image_mounter import auto_mount
-        from pymobiledevice3.exceptions import AlreadyMountedError
-        async with await create_using_usbmux(serial=args.udid, connection_type='USB') as phone:
-            try: await auto_mount(phone)
-            except AlreadyMountedError: pass
+        # Discover developer services on a fresh connection after mounting the image.
+        async with UserspaceRsdTunnel(serial=args.udid) as rsd:
+            await ensure_developer_image(rsd)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):

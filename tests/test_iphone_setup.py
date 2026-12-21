@@ -86,24 +86,28 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_prepare_verifies_same_phone_and_opens_location_service_without_setting_gps(self):
         lockdown=SimpleNamespace(set_enable_wifi_connections=AsyncMock())
+        rsd=SimpleNamespace(udid=B)
         remote=SimpleNamespace(connect=AsyncMock(side_effect=setup.RemotePairingCompletedError()),close=AsyncMock())
         gps=SimpleNamespace(set=Mock(side_effect=AssertionError('must not set GPS')),clear=Mock(side_effect=AssertionError('must not clear GPS')))
         with patch.object(setup,'create_using_usbmux',AsyncMock(return_value=Context(lockdown))), \
-             patch.object(setup,'auto_mount',AsyncMock(side_effect=setup.AlreadyMountedError())), \
-             patch.object(setup,'UserspaceRsdTunnel',return_value=Context(SimpleNamespace(udid=B))) as tunnel, \
+             patch.object(phones,'auto_mount',AsyncMock(side_effect=phones.AlreadyMountedError())) as mount, \
+             patch.object(setup,'UserspaceRsdTunnel',return_value=Context(rsd)) as tunnel, \
              patch.object(setup,'CoreDeviceTunnelService',return_value=remote),patch.object(setup,'DvtProvider',return_value=Context('dvt')), \
              patch.object(setup,'LocationSimulation',return_value=Context(gps)), \
              patch('pymobiledevice3.pair_records.iter_remote_pair_records_by_identifier',return_value=[]):
             await setup.prepare_identity(B)
+        mount.assert_awaited_once_with(rsd)
         lockdown.set_enable_wifi_connections.assert_awaited_once_with(True)
         self.assertEqual(tunnel.call_count,2)
         gps.set.assert_not_called();gps.clear.assert_not_called();remote.close.assert_awaited_once()
 
     async def test_wrong_rsd_identity_stops_before_creating_remote_pairing(self):
         lockdown=SimpleNamespace(set_enable_wifi_connections=AsyncMock())
-        with patch.object(setup,'create_using_usbmux',AsyncMock(return_value=Context(lockdown))),patch.object(setup,'auto_mount',AsyncMock()), \
+        with patch.object(setup,'create_using_usbmux',AsyncMock(return_value=Context(lockdown))),patch.object(phones,'auto_mount',AsyncMock()) as mount, \
              patch.object(setup,'UserspaceRsdTunnel',return_value=Context(SimpleNamespace(udid=A))),patch.object(setup,'CoreDeviceTunnelService') as remote:
             with self.assertRaises(RuntimeError): await setup.prepare_identity(B)
+        mount.assert_not_awaited()
+        lockdown.set_enable_wifi_connections.assert_not_awaited()
         remote.assert_not_called()
 
 

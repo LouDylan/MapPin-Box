@@ -1,9 +1,12 @@
 """Select one iPhone explicitly; never fall through to a different network phone."""
+from contextlib import suppress
 import json
 import os
 import re
 from pathlib import Path
 
+from pymobiledevice3.exceptions import AlreadyMountedError
+from pymobiledevice3.services.mobile_image_mounter import auto_mount
 from pymobiledevice3.usbmux import list_devices
 
 SELECTED = Path(__file__).with_name('.private') / 'selected-phone.json'
@@ -30,6 +33,10 @@ def same_id(a, b):
 
 async def usb_phones():
     return [device for device in await list_devices() if device.is_usb]
+
+async def ensure_developer_image(rsd):
+    with suppress(AlreadyMountedError):
+        await auto_mount(rsd)
 
 async def resolve_udid(udid=None, transport='usb'):
     if udid:

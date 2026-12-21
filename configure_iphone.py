@@ -6,15 +6,14 @@ import logging
 import os
 import re
 
-from pymobiledevice3.exceptions import AlreadyMountedError, RemotePairingCompletedError
+from pymobiledevice3.exceptions import RemotePairingCompletedError
 from pymobiledevice3.lockdown import create_using_usbmux
 from pymobiledevice3.remote.tunnel_service import CoreDeviceTunnelService
 from pymobiledevice3.remote.userspace_tunnel import UserspaceRsdTunnel
 from pymobiledevice3.services.dvt.instruments.dvt_provider import DvtProvider
 from pymobiledevice3.services.dvt.instruments.location_simulation import LocationSimulation
-from pymobiledevice3.services.mobile_image_mounter import auto_mount
 
-from phones import save_selected, usb_phones
+from phones import ensure_developer_image, same_id, save_selected, usb_phones
 from provision_board import board_port, pairing_bundle, provision
 
 async def ask(text):
@@ -61,16 +60,12 @@ async def ensure_developer_mode(udid):
     raise RuntimeError('开发者模式仍未就绪。请完成手机上的确认，再重新运行。')
 
 async def prepare_identity(udid):
-    async with await create_using_usbmux(serial=udid, connection_type='USB', autopair=False) as phone:
-        try:
-            await auto_mount(phone)
-        except AlreadyMountedError:
-            pass
-        await phone.set_enable_wifi_connections(True)
-    # Pair through a fresh USB-backed RSD. This records the modern Wi-Fi identity locally.
     async with UserspaceRsdTunnel(serial=udid) as rsd:
-        if rsd.udid.replace('-', '').lower() != udid.replace('-', '').lower():
+        if not same_id(rsd.udid, udid):
             raise RuntimeError('准备服务时发现手机身份不一致，已停止。')
+        await ensure_developer_image(rsd)
+        async with await create_using_usbmux(serial=udid, connection_type='USB', autopair=False) as phone:
+            await phone.set_enable_wifi_connections(True)
         remote = CoreDeviceTunnelService(rsd)
         try:
             await remote.connect(autopair=True)
@@ -80,7 +75,6 @@ async def prepare_identity(udid):
         finally:
             await remote.close()
     from pymobiledevice3.pair_records import iter_remote_pair_records_by_identifier
-    from phones import same_id
     for identifier, path, _ in iter_remote_pair_records_by_identifier():
         if same_id(identifier, udid): path.chmod(0o600)
     # Opening the location service is a readiness check; no set/clear command is sent.
