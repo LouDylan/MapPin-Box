@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MapPin-Box — 1-Click Web Flasher &amp; Live Demo</title>
+<meta name="description" content="Flash MapPin-Box Rust firmware onto Waveshare ESP32-WROVER-E or ESP32-S3 directly from Chrome or Edge, or try the live interactive browser demo.">
+<link rel="icon" href="./demo/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot" aria-hidden="true"></span>
+      <strong>MapPin-Box</strong>
+      <span id="version-pill" class="pill">v0.14.5</span>
+    </div>
+    <nav class="nav-actions">
+      <a class="link-btn" href="./demo/" data-t="nav_demo">Live Demo</a>
+      <a class="link-btn" href="https://github.com/LouDylan/MapPin-Box" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <button id="lang-toggle" class="lang-btn" type="button">中文</button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1 data-t="hero_title">Simulate iPhone GPS from a $6 ESP32 box.</h1>
+      <p class="lead" data-t="hero_lead">Standalone Rust + ESP-IDF firmware over Classic Bluetooth PAN or Wi-Fi. No jailbreak, no tethered laptop, no compiler needed to flash.</p>
+      <div class="hero-cta">
+        <a class="btn primary" href="#flasher" data-t="cta_flash">Flash Firmware (USB)</a>
+        <a class="btn secondary" href="./demo/" data-t="cta_demo">Try Interactive UI Demo</a>
+      </div>
+    </section>
+
+    <section id="flasher" class="card">
+      <div class="card-head">
+        <h2 data-t="flasher_title">1-Click Browser Web Flasher</h2>
+        <span class="badge" data-t="flasher_browser">Chrome / Edge WebSerial</span>
+      </div>
+      <p class="hint" data-t="flasher_hint">Plug your board into USB-C, select your hardware model below, and click Install. No Rust toolchain or ESP-IDF required.</p>
+
+      <div class="board-grid" role="radiogroup" aria-label="Board selection">
+        <label class="board-option selected" data-board="wrover-e">
+          <input type="radio" name="board" value="wrover-e" checked>
+          <div class="board-title">
+            <strong>Waveshare ESP32-WROVER-E</strong>
+            <span class="tag" data-t="recommended">Recommended</span>
+          </div>
+          <p data-t="board_wrover_desc">16 MB Flash / 8 MB PSRAM · Classic Bluetooth PAN + Wi-Fi fallback · Wireless iOS 27+ Developer Pairing</p>
+        </label>
+
+        <label class="board-option" data-board="esp32-s3">
+          <input type="radio" name="board" value="esp32-s3">
+          <div class="board-title">
+            <strong>ESP32-S3 N16R8</strong>
+            <span class="tag muted">Wi-Fi</span>
+          </div>
+          <p data-t="board_s3_desc">16 MB QIO Flash / 8 MB OPI PSRAM · Dedicated local Wi-Fi AP (MapPin-XXXX) + upstream NAPT</p>
+        </label>
+      </div>
+
+      <div id="flash-controls" class="flash-controls">
+        <esp-web-install-button id="install-button" hidden>
+          <button slot="activate" class="btn primary" type="button" data-t="install_btn">Install MapPin-Box Firmware</button>
+          <span slot="unsupported" class="warn-text" data-t="webserial_unsupported">Your browser does not support WebSerial. Please open this page in desktop Chrome or Edge.</span>
+          <span slot="not-allowed" class="warn-text" data-t="webserial_https">WebSerial requires HTTPS or localhost.</span>
+        </esp-web-install-button>
+
+        <div id="flash-fallback" class="fallback-box" hidden>
+          <p id="fallback-text" data-t="no_release_yet">Prebuilt release binaries are not attached to this Pages build yet. Download a release or package locally with <code>python3 mappin.py package</code>.</p>
+          <a class="btn secondary" href="https://github.com/LouDylan/MapPin-Box/releases" target="_blank" rel="noopener noreferrer" data-t="view_releases">View GitHub Releases</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="steps">
+      <article class="step-card">
+        <span class="step-num">1</span>
+        <h3 data-t="step1_title">Flash in 60 Seconds</h3>
+        <p data-t="step1_body">Connect your ESP32 board over USB-C and flash directly from Chrome or Edge above. Existing NVS user data stays untouched unless erased.</p>
+      </article>
+      <article class="step-card">
+        <span class="step-num">2</span>
+        <h3 data-t="step2_title">Pair Your iPhone</h3>
+        <p data-t="step2_body">On WROVER-E + iOS 27+, pair over Bluetooth and complete Developer Pairing right in Safari. On ESP32-S3 or older iOS, run <code>mappin.py setup</code> once.</p>
+      </article>
+      <article class="step-card">
+        <span class="step-num">3</span>
+        <h3 data-t="step3_title">Control at mappin.local</h3>
+        <p data-t="step3_body">Open <code>http://mappin.local/</code> in iPhone Safari, pick any location on the map, and press BOOT anytime to restore your real GPS.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>MapPin-Box · GPL-3.0-only · <a href="https://github.com/LouDylan/MapPin-Box" target="_blank" rel="noopener noreferrer">Source Code</a> · <a href="./demo/" data-t="nav_demo">Live Demo</a></p>
+  </footer>
+</div>
+
+<script>
+const COPY = {
+  en: {
+    nav_demo: 'Live Demo',
+    hero_title: 'Simulate iPhone GPS from a $6 ESP32 box.',
+    hero_lead: 'Standalone Rust + ESP-IDF firmware over Classic Bluetooth PAN or Wi-Fi. No jailbreak, no tethered laptop, no compiler needed to flash.',
+    cta_flash: 'Flash Firmware (USB)',
+    cta_demo: 'Try Interactive UI Demo',
+    flasher_title: '1-Click Browser Web Flasher',
+    flasher_browser: 'Chrome / Edge WebSerial',
+    flasher_hint: 'Plug your board into USB-C, select your hardware model below, and click Install. No Rust toolchain or ESP-IDF required.',
+    recommended: 'Recommended',
+    board_wrover_desc: '16 MB Flash / 8 MB PSRAM · Classic Bluetooth PAN + Wi-Fi fallback · Wireless iOS 27+ Developer Pairing',
+    board_s3_desc: '16 MB QIO Flash / 8 MB OPI PSRAM · Dedicated local Wi-Fi AP (MapPin-XXXX) + upstream NAPT',
+    install_btn: 'Install MapPin-Box Firmware',
+    webserial_unsupported: 'Your browser does not support WebSerial. Please open this page in desktop Chrome or Edge.',
+    webserial_https: 'WebSerial requires HTTPS or localhost.',
+    no_release_yet: 'Prebuilt release binaries are not attached to this Pages build yet. Publish a GitHub Release with merged .bin assets (via `python3 mappin.py package`) to enable 1-click flashing.',
+    view_releases: 'View GitHub Releases',
+    step1_title: 'Flash in 60 Seconds',
+    step1_body: 'Connect your ESP32 board over USB-C and flash directly from Chrome or Edge above. No compiler or driver setup headache.',
+    step2_title: 'Pair Your iPhone',
+    step2_body: 'On WROVER-E + iOS 27+, pair over Bluetooth and finish Developer Pairing directly in Safari. On ESP32-S3 or older iOS, run mappin.py setup once.',
+    step3_title: 'Control at mappin.local',
+    step3_body: 'Open http://mappin.local/ in iPhone Safari, pick any location on the map, and short-press BOOT anytime to restore real GPS.',
+  },
+  zh: {
+    nav_demo: '在线体验 Demo',
+    hero_title: '用一块 ¥40 ESP32 独立盒子控制 iPhone 模拟定位',
+    hero_lead: '基于 Rust + ESP-IDF 的独立硬件方案，支持经典蓝牙 PAN 或 Wi-Fi。免越狱、脱离电脑运行、无需搭建编译环境即可刷机。',
+    cta_flash: '浏览器一键刷机 (USB)',
+    cta_demo: '体验交互式控制界面',
+    flasher_title: '浏览器一键 Web Flasher',
+    flasher_browser: 'Chrome / Edge WebSerial',
+    flasher_hint: '用 USB-C 数据线连接开发板，在下方选择对应板型并点击安装，60 秒完成烧录。',
+    recommended: '推荐',
+    board_wrover_desc: '16 MB Flash / 8 MB PSRAM · 经典蓝牙 PAN（主）+ Wi-Fi 备用 · 支持 iOS 27+ 免电脑无线开发者配对',
+    board_s3_desc: '16 MB QIO Flash / 8 MB OPI PSRAM · 独立 Wi-Fi 热点（MapPin-XXXX）+ 上游 Wi-Fi 转发联网',
+    install_btn: '一键烧录 MapPin-Box 固件',
+    webserial_unsupported: '当前浏览器不支持 WebSerial，请使用桌面版 Chrome 或 Edge 打开本页。',
+    webserial_https: 'WebSerial 需要在 HTTPS 或 localhost 下运行。',
+    no_release_yet: '当前页面构建尚未关联预编译 Release 固件。运行 python3 mappin.py package 打包并发布 GitHub Release 后，此处会自动激活一键烧录。',
+    view_releases: '查看 GitHub Releases',
+    step1_title: '60 秒完成烧录',
+    step1_body: 'USB-C 连接开发板，在 Chrome 或 Edge 直接点上方按钮完成烧录，无需安装 Rust 或 ESP-IDF 工具链。',
+    step2_title: '接入 iPhone',
+    step2_body: 'WROVER-E + iOS 27+ 可全程通过蓝牙和 Safari 完成无线开发者配对；ESP32-S3 或旧版 iOS 运行一次 mappin.py setup 即可。',
+    step3_title: '打开 mappin.local 控制',
+    step3_body: '在 iPhone Safari 打开 http://mappin.local/ 搜地点并一键改位，短按板载 BOOT 键随时恢复真实定位。',
+  },
+};
+
+let lang = (localStorage.getItem('mappin_site_lang') || (navigator.language.startsWith('zh') ? 'zh' : 'en'));
+let meta = { version: '0.14.5', boards: {} };
+let selectedBoard = 'wrover-e';
+
+function applyLang() {
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.getElementById('lang-toggle').textContent = lang === 'zh' ? 'EN' : '中文';
+  for (const el of document.querySelectorAll('[data-t]')) {
+    const key = el.getAttribute('data-t');
+    if (COPY[lang][key]) el.textContent = COPY[lang][key];
+  }
+}
+
+function updateFlasher() {
+  const info = meta.boards && meta.boards[selectedBoard];
+  const btn = document.getElementById('install-button');
+  const fallback = document.getElementById('flash-fallback');
+  if (info && info.manifest) {
+    btn.setAttribute('manifest', info.manifest);
+    btn.hidden = false;
+    fallback.hidden = true;
+  } else {
+    btn.hidden = true;
+    fallback.hidden = false;
+  }
+}
+
+document.getElementById('lang-toggle').onclick = () => {
+  lang = lang === 'zh' ? 'en' : 'zh';
+  localStorage.setItem('mappin_site_lang', lang);
+  applyLang();
+};
+
+for (const label of document.querySelectorAll('.board-option')) {
+  label.addEventListener('click', () => {
+    selectedBoard = label.dataset.board;
+    for (const item of document.querySelectorAll('.board-option')) {
+      item.classList.toggle('selected', item.dataset.board === selectedBoard);
+    }
+    label.querySelector('input').checked = true;
+    updateFlasher();
+  });
+}
+
+applyLang();
+fetch('./release-meta.json', { cache: 'no-store' })
+  .then(r => r.ok ? r.json() : meta)
+  .then(data => {
+    meta = data;
+    if (meta.version) document.getElementById('version-pill').textContent = 'v' + meta.version;
+    updateFlasher();
+  })
+  .catch(() => updateFlasher());
+</script>
+</body>
+</html>

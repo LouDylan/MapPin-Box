@@ -30,6 +30,7 @@ build-*/
 sdkconfig
 sdkconfig.old
 /firmware/preview-*/
+/dist/
 *.bin
 *.elf
 *.map

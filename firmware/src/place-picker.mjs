@@ -5,6 +5,7 @@ import { loadMapService, mapServiceError, MapServiceError, providers, resetMapSe
 import { needsWorldMap } from './map-coordinates.mjs';
 import { createMapView } from './map-view.mjs';
 import { currentBoxPosition, positionKey } from './current-location.mjs';
+import { t } from './i18n.mjs';
 
 export function createPlacePicker({ onApply, onSave, onConfigureMap, onSwitchProvider }) {
   const $ = id => document.getElementById(id);
@@ -17,11 +18,11 @@ export function createPlacePicker({ onApply, onSave, onConfigureMap, onSwitchPro
   const icon = name => { const n = node('span', ''); n.innerHTML = icons[name]; return n; };
   function mapWarning(error) {
     const outside = map && needsWorldMap(service?.provider, selected || currentBoxPosition(context));
-    const message = outside ? new MapServiceError('此位置超出当前高德地图的显示范围。', 'worldMap') : mapServiceError(error, service?.provider);
+    const message = outside ? new MapServiceError(t('map_outside_amap'), 'worldMap') : mapServiceError(error, service?.provider);
     mapAction = message.action;
     $('place-map').dataset.state = ({ configure: 'configuration-required', worldMap: 'coverage' })[mapAction] || 'error';
     $('map-warning-text').textContent = message.message;
-    $('map-retry').textContent = ({ configure: '地图设置', reload: '刷新重试', openMap: '使用开源地图', worldMap: '使用国外地图' })[mapAction] || '重试';
+    $('map-retry').textContent = ({ configure: t('map_settings'), reload: t('reload_retry'), openMap: t('use_osm'), worldMap: t('use_global_map') })[mapAction] || t('retry');
     $('map-warning').hidden = false; $('map-loading').hidden = true;
     $('search-setup').hidden = mapAction !== 'configure';
   }
@@ -44,7 +45,7 @@ export function createPlacePicker({ onApply, onSave, onConfigureMap, onSwitchPro
           $('map-warning').hidden = true; $('map-loading').hidden = true; render();
         },
         onError(error) { if (generation === mapGeneration) mapWarning(error); },
-        onPoint(point) { select(makePlace('地图选点', point.latitude, point.longitude, { source: 'manual' }), { scroll: false }); },
+        onPoint(point) { select(makePlace(t('dropped_pin'), point.latitude, point.longitude, { source: 'manual' }), { scroll: false }); },
       });
       if (selected) map.show(selected);
       currentPositionKey = ''; updateCurrentPosition();
@@ -74,7 +75,7 @@ export function createPlacePicker({ onApply, onSave, onConfigureMap, onSwitchPro
       $('search-results').replaceChildren();
       if (selected?.source === 'google') clearSelection();
       if (service?.provider === 'google' && !$('search-view').hidden) {
-        $('result-count').textContent = ''; $('search-message').textContent = '结果已过期，请重新搜索。'; $('search-message').hidden = false;
+        $('result-count').textContent = ''; $('search-message').textContent = t('results_expired'); $('search-message').hidden = false;
       }
     }, Math.max(0, expiresAt - Date.now()));
   }
@@ -93,13 +94,13 @@ export function createPlacePicker({ onApply, onSave, onConfigureMap, onSwitchPro
     const saved = selected && context.favorites?.some(place => samePosition(place, selected));
     $('save-selection').disabled = !selected || !context.online || !!saved || !!context.saving;
     $('save-selection').classList.toggle('saved', !!saved);
-    $('save-selection-label').textContent = saved ? '已收藏' : context.saving ? '保存中' : '收藏';
-    $('save-selection').setAttribute('aria-label', saved ? '这个地点已收藏' : '收藏选中地点');
+    $('save-selection-label').textContent = saved ? t('favorited') : context.saving ? t('saving') : t('favorite');
+    $('save-selection').setAttribute('aria-label', saved ? t('favorited') : t('favorite'));
     const applied = selected && context.mode === 'simulating' && samePosition(selected, context.location) && !context.busy;
     $('apply-selection').disabled = !selected || !context.online || !context.paired || !!context.busy || !!context.switchingMap;
-    $('apply-selection-label').textContent = context.busy ? '执行中…' : applied ? '重新定位' : '定位到这里';
+    $('apply-selection-label').textContent = context.busy ? t('working_ellipsis') : applied ? t('reapply') : t('apply_here');
     $('map-recenter').disabled = !currentBoxPosition(context) || !map; $('map-zoom-in').disabled = !map; $('map-zoom-out').disabled = !map;
-    const status = !context.online ? '与盒子的连接已中断' : !context.paired ? '请先完成 iPhone 配对' : '';
+    const status = !context.online ? t('selection_offline') : !context.paired ? t('selection_unpaired') : '';
     $('selection-status').textContent = status; $('selection-status').hidden = !status;
   }
   function updateCurrentPosition() {
@@ -111,7 +112,7 @@ export function createPlacePicker({ onApply, onSave, onConfigureMap, onSwitchPro
   }
   function cancelSearch() {
     request += 1; controller?.abort(); clearTimeout(searchTimer);
-    $('destination-submit').disabled = false; $('destination-submit').textContent = '搜索';
+    $('destination-submit').disabled = false; $('destination-submit').textContent = t('search_btn');
     $('clear-query').hidden = !$('destination-query').value;
     $('search-results').removeAttribute('aria-busy');
     $('search-globally').hidden = true;
@@ -129,18 +130,18 @@ export function createPlacePicker({ onApply, onSave, onConfigureMap, onSwitchPro
     $('search-view').hidden = false; $('library-view').hidden = true;
     $('search-results').replaceChildren(); $('search-results').setAttribute('aria-busy', 'true');
     $('result-count').textContent = ''; $('search-message').hidden = false;
-    $('search-message').textContent = '正在搜索…'; $('search-message').dataset.error = 'false';
-    $('destination-submit').disabled = true; $('destination-submit').textContent = '搜索中';
+    $('search-message').textContent = t('searching_msg'); $('search-message').dataset.error = 'false';
+    $('destination-submit').disabled = true; $('destination-submit').textContent = t('searching_btn');
     try {
       let notice = '';
       const places = await searchPlaces(query, { signal: active.signal, map, onNotice: value => { notice = value; } });
       if (id !== request) return;
       $('result-count').textContent = String(places.length);
-      $('search-message').textContent = notice || (places.length ? '' : '未找到地点，试试加上城市或完整地址。'); $('search-message').hidden = !!places.length && !notice;
+      $('search-message').textContent = notice || (places.length ? '' : t('search_empty')); $('search-message').hidden = !!places.length && !notice;
       $('search-globally').hidden = places.length > 0 || ['google', 'osm'].includes(service?.provider);
       const buttons = places.map(place => {
         const button = node('button', 'result-button'); button.type = 'button'; button.dataset.position = pointKey(place);
-        button.setAttribute('aria-pressed', 'false'); button.setAttribute('aria-label', '选择' + place.name + (place.address ? '，' + place.address : ''));
+        button.setAttribute('aria-pressed', 'false'); button.setAttribute('aria-label', place.name + (place.address ? ', ' + place.address : ''));
         const copy = node('span', 'place-copy'); copy.append(node('span', 'place-name', place.name));
         if (place.address) copy.append(node('span', 'place-address', place.address));
         button.append(icon('map-pin'), copy); button.onclick = () => select(place); return button;
@@ -150,10 +151,10 @@ export function createPlacePicker({ onApply, onSave, onConfigureMap, onSwitchPro
     } catch (error) {
       if (id !== request) return;
       $('search-message').hidden = false; $('search-message').dataset.error = 'true';
-      $('search-message').textContent = timedOut ? '搜索超时，请重试。' : mapServiceError(error, service?.provider).message;
+      $('search-message').textContent = timedOut ? t('search_timeout') : mapServiceError(error, service?.provider).message;
       if (error.action === 'configure') mapWarning(error);
     } finally {
-      if (id === request) { clearTimeout(searchTimer); $('destination-submit').disabled = false; $('destination-submit').textContent = '搜索'; $('search-results').removeAttribute('aria-busy'); }
+      if (id === request) { clearTimeout(searchTimer); $('destination-submit').disabled = false; $('destination-submit').textContent = t('search_btn'); $('search-results').removeAttribute('aria-busy'); }
     }
   }
   function focus() { closeSearch(); $('destination-query').focus(); $('destination-form').scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'center' }); }

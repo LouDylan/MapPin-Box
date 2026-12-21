@@ -239,6 +239,11 @@ pub fn start(
             include_bytes!("api.mjs").as_slice(),
         ),
         (
+            "/i18n.mjs",
+            "text/javascript; charset=utf-8",
+            include_bytes!("i18n.mjs").as_slice(),
+        ),
+        (
             "/app.css",
             "text/css; charset=utf-8",
             include_bytes!("portal.css").as_slice(),

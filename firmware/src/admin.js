@@ -1,4 +1,5 @@
 import { api } from './api.mjs';
+import { applyTranslations, onLanguageChange, t, toggleLanguage } from './i18n.mjs';
 import { icons } from './lucide-icons.mjs';
 import { makePlace, parseCoordinates, storedPlace } from './coordinates.mjs';
 import { mapChange, providers, providerNotes } from './map-service.mjs';
@@ -68,7 +69,7 @@ async function refresh(force = false) {
   try { await inflight; } finally { inflight = null; schedule(); }
 }
 function render() {
-  text('admin-connection-label', loading ? '连接中' : online ? '在线' : '离线');
+  text('admin-connection-label', loading ? t('connecting') : online ? t('online') : t('offline'));
   $('admin-connection').dataset.online = String(online); $('admin-offline').hidden = online || loading;
   if (!online && pendingHotspot) text('admin-offline', `请在手机 Wi-Fi 设置中重新加入“${pendingHotspot.ssid}”，页面会自动检测连接。`);
   $('admin-preview-label').hidden = !data?.app.preview; $('admin-preview-notice').hidden = !data?.app.preview;
@@ -83,7 +84,7 @@ function render() {
   const networkBusy = !!wifi.operation || app.network_busy || app.pairing_busy;
   const restoring = !!app.restore_queued || app.operation?.kind === 'restore';
   $('admin-restore').disabled = !online || posting || !app.paired || networkBusy || restoring;
-  text('admin-restore-label', app.restore_queued ? '恢复已排队' : restoring ? '正在恢复…' : '恢复真实定位');
+  text('admin-restore-label', app.restore_queued ? t('restore_queued') : restoring ? t('restoring') : t('restore_real'));
   ({ system: renderSystem, network: renderNetwork, maps: renderMaps,
     help: renderHelp, location: renderLocation }[page])?.();
 }
@@ -432,4 +433,7 @@ $('admin-page-select').onchange = event => location.assign(event.target.value);
 for (const link of document.querySelectorAll('.admin-nav a')) if (link.pathname === location.pathname) link.setAttribute('aria-current', 'page');
 document.addEventListener('visibilitychange', () => { clearTimeout(timer); if (!document.hidden) refresh(true); });
 window.addEventListener('online', () => refresh(true));
+if ($('lang-toggle')) $('lang-toggle').onclick = () => toggleLanguage();
+onLanguageChange(() => render());
+applyTranslations();
 render(); refresh();
