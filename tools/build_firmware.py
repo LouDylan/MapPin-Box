@@ -12,6 +12,27 @@ FIRMWARE = Path(__file__).resolve().parents[1] / "firmware"
 OUTPUT = FIRMWARE / "build-output"
 CHIPS = {"esp32-s3": "esp32s3", "wrover-e": "esp32"}
 PAN_IDF = "commit:c54fc57d386a4810be28add5e027968c04f910f1"
+ESP_IDF_REPO = "https://github.com/espressif/esp-idf.git"
+
+
+def ensure_pan_idf_checkout(commit: str) -> None:
+    """Prepare a shallow ESP-IDF checkout with a local branch so embuild's git describe succeeds."""
+    repo = FIRMWARE / ".embuild" / "espressif" / "esp-idf" / commit
+    if not (repo / ".git" / "index").is_file():
+        if repo.exists():
+            shutil.rmtree(repo)
+        repo.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init"], cwd=repo, check=True)
+        subprocess.run(["git", "remote", "add", "origin", ESP_IDF_REPO], cwd=repo, check=True)
+        subprocess.run(["git", "fetch", "--depth", "1", "origin", commit], cwd=repo, check=True)
+        subprocess.run(["git", "checkout", "-B", "mappin-pan-sdk", "FETCH_HEAD"], cwd=repo, check=True)
+        subprocess.run(
+            ["git", "submodule", "update", "--init", "--recursive", "--depth", "1"],
+            cwd=repo,
+            check=True,
+        )
+    else:
+        subprocess.run(["git", "branch", "-f", "mappin-pan-sdk", commit], cwd=repo, check=False)
 
 
 def build(chip: str) -> tuple[Path, Path]:
@@ -21,7 +42,9 @@ def build(chip: str) -> tuple[Path, Path]:
                "--message-format=json-render-diagnostics"]
     env = dict(os.environ, MCU=chip)
     if chip == "esp32":
-        env.setdefault("ESP_IDF_VERSION", PAN_IDF)
+        idf_version = env.setdefault("ESP_IDF_VERSION", PAN_IDF)
+        if idf_version.startswith("commit:") and not env.get("IDF_PATH"):
+            ensure_pan_idf_checkout(idf_version.removeprefix("commit:"))
         # The newer SDK removed the legacy Mbed TLS crypto headers. CoreDevice
         # uses Rust TLS; skip the obsolete bindings while keeping ESP-TLS.
         compat = FIRMWARE / "esp32-pan-compat.h"

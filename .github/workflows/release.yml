@@ -72,10 +72,14 @@ jobs:
 
       - name: Install espup, ldproxy, and espflash 4.7.0
         uses: taiki-e/install-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tool: espup,ldproxy,espflash@4.7.0
 
       - name: Install Espressif Rust Xtensa toolchain (${{ matrix.espup_target }})
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           espup install --targets "${{ matrix.espup_target }}" --export-file "$HOME/export-esp.sh"
           cat "$HOME/export-esp.sh"
