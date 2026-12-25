@@ -87,17 +87,26 @@ async def prepare_services(udid, *, repair_only, progress):
         process.start()
         sender.close()
         try:
-            while process.is_alive() or receiver.poll():
-                if receiver.poll():
-                    try:
-                        stage = receiver.recv_bytes(32).decode("ascii")
-                    except EOFError:
+            while True:
+                # Check liveness first so even the last message sent before exit is drained.
+                alive = process.is_alive()
+                try:
+                    message = receiver.recv_bytes(32) if receiver.poll() else None
+                except EOFError:
+                    break
+                except OSError as error:
+                    if getattr(error, "winerror", None) != 109:  # Windows ERROR_BROKEN_PIPE
+                        raise
+                    break
+                if message is None:
+                    if not alive:
                         break
-                    if stage not in SERVICE_STAGES:
-                        raise RuntimeError()
-                    progress(stage)
-                else:
                     await asyncio.sleep(0.1)
+                    continue
+                stage = message.decode("ascii")
+                if stage not in SERVICE_STAGES:
+                    raise RuntimeError()
+                progress(stage)
             while process.is_alive():
                 await asyncio.sleep(0.1)
             if process.exitcode == 2:

@@ -10,7 +10,7 @@ import sys
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pairing_assistant as app
 import usb_provision as usb
@@ -84,6 +84,68 @@ class PackagingTests(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertIn("Pairing self-test is starting the worker.", result.stderr)
         self.assertIn("Pairing self-test worker is ready.", result.stderr)
+
+    def test_self_test_requires_the_service_message_even_after_a_clean_exit(self):
+        with patch.object(app, "prepare_services", AsyncMock(return_value=None)), \
+             patch.object(app.sys, "argv", ["app", "--self-test"]), patch.object(app.sys, "stderr", StringIO()):
+            with self.assertRaises(SystemExit) as failure:
+                app.main()
+        self.assertEqual(failure.exception.code, 1)
+
+
+class WorkerPipeTests(unittest.IsolatedAsyncioTestCase):
+    @staticmethod
+    def windows_error(code=109):
+        error = BrokenPipeError()
+        error.winerror = code
+        return error
+
+    async def run_pipe(self, polls, reads, progress, exitcode=0):
+        receiver = MagicMock()
+        receiver.poll.side_effect = polls
+        receiver.recv_bytes.side_effect = reads
+        context = Mock()
+        context.Pipe.return_value = receiver, MagicMock()
+        process = context.Process.return_value
+        process.is_alive.return_value = False
+        process.exitcode = exitcode
+        with patch.object(multiprocessing, "get_context", return_value=context):
+            try:
+                await app.prepare_services(None, repair_only=True, progress=progress)
+            finally:
+                process.join.assert_called_once_with()
+                process.close.assert_called_once_with()
+        return receiver
+
+    async def test_drains_messages_after_exit_before_poll_or_read_reports_eof(self):
+        for end in (EOFError(), self.windows_error()):
+            for during_poll in (True, False):
+                with self.subTest(end=end, during_poll=during_poll):
+                    stages = []
+                    pipe = await self.run_pipe([True, True, end if during_poll else True],
+                                               [b"services", b"image", end], stages.append)
+                    self.assertEqual(stages, ["services", "image"])
+                    self.assertEqual(pipe.poll.call_count, 3)
+        stages = []
+        await self.run_pipe([True, False], [b"services"], stages.append)
+        self.assertEqual(stages, ["services"])
+
+    async def test_pipe_end_does_not_mask_an_unsuccessful_exit(self):
+        for code, failure in [(1, RuntimeError), (2, app.Changed)]:
+            stages = []
+            with self.subTest(code=code), self.assertRaises(failure):
+                await self.run_pipe([True, self.windows_error()], [b"services"], stages.append, code)
+            self.assertEqual(stages, ["services"])
+
+    async def test_unrelated_pipe_errors_and_progress_exceptions_propagate(self):
+        for polls, reads, callback in [
+            ([self.windows_error(5)], [], Mock()),
+            ([True], [self.windows_error(5)], Mock()),
+            ([True], [b"services"], Mock(side_effect=self.windows_error())),
+            ([True], [b"services"], Mock(side_effect=EOFError())),
+        ]:
+            with self.subTest(polls=polls, reads=reads), self.assertRaises((BrokenPipeError, EOFError)):
+                await self.run_pipe(polls, reads, callback)
 
 
 class PairingTests(unittest.IsolatedAsyncioTestCase):
