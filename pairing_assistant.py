@@ -16,12 +16,28 @@ import threading
 import time
 import webbrowser
 
+
+def _configure_streams():
+    # The packaged spawn child receives --multiprocessing-fork instead of --self-test.
+    diagnostics = os.environ.get("MAPINBOX_PAIRING_SELF_TEST") == "1" and (
+        sys.argv[1:] == ["--self-test"] or sys.argv[1:2] == ["--multiprocessing-fork"])
+    if not diagnostics:
+        os.environ.pop("MAPINBOX_PAIRING_SELF_TEST", None)
+        logging.disable()
+    if sys.stdin is None:
+        sys.stdin = open(os.devnull, "r")
+    if not diagnostics or sys.stdout is None:
+        sys.stdout = open(os.devnull, "w")
+    if not diagnostics or sys.stderr is None:
+        sys.stderr = open(os.devnull, "w")
+    if diagnostics:
+        print("Pairing self-test is importing dependencies.", file=sys.stderr, flush=True)
+
+
 if __name__ in ("__main__", "__mp_main__"):
     os.umask(0o077)
     os.environ.pop("USBMUXD_SOCKET_ADDRESS", None)
-    logging.disable()
-    # Windowed PyInstaller builds have no console streams.
-    sys.stdout = sys.stderr = open(os.devnull, "w")
+    _configure_streams()
 
 from pymobiledevice3.services.amfi import AmfiService
 import configure_iphone as setup
@@ -46,6 +62,7 @@ def _service_worker(udid, repair_only, sender):
     """Spawn receives arguments over its private pipe, never on the command line."""
     with sender:
         if udid is None:  # Packaged self-test, no USB access.
+            print("Pairing self-test worker is ready.", file=sys.stderr, flush=True)
             sender.send_bytes(b"services")
             return
         if not isinstance(udid, str) or not re.fullmatch(r"[0-9a-fA-F-]{16,64}", udid) or type(repair_only) is not bool:
@@ -375,6 +392,7 @@ def main():
     files = assets()
     if sys.argv[1:] == ["--self-test"]:
         messages = []
+        print("Pairing self-test is starting the worker.", file=sys.stderr, flush=True)
         asyncio.run(asyncio.wait_for(prepare_services(None, repair_only=True, progress=messages.append), 30))
         if not all(body for body, _ in files.values()) or messages != ["services"]:
             raise SystemExit(1)

@@ -2,6 +2,7 @@
 """Build the native desktop pairing bundle on the target platform."""
 import argparse
 import importlib.metadata as metadata
+import os
 import platform
 from pathlib import Path
 import shutil
@@ -62,7 +63,9 @@ def build(output):
     with tempfile.TemporaryDirectory() as temp:
         tmp = Path(temp)
         dist = tmp / "dist"
-        args = [sys.executable, "-m", "PyInstaller", "--windowed", "--onedir", "--noupx",
+        # Avoid Windows GUI error dialogs blocking an unattended self-test.
+        ui = ["--windowed"] if mac else ["--console", "--hide-console", "hide-early"]
+        args = [sys.executable, "-m", "PyInstaller", *ui, "--onedir", "--noupx",
                 "--name", NAME, "--workpath", str(tmp / "work"), "--specpath", temp, "--distpath", str(dist),
                 "--collect-data", "pymobiledevice3", "--recursive-copy-metadata", "pymobiledevice3"]
         for name in ASSETS:
@@ -81,7 +84,8 @@ def build(output):
         else:
             (dist / NAME).rename(folder)
             binary = folder / f"{NAME}.exe"
-        subprocess.run([str(binary), "--self-test"], check=True, timeout=90)
+        subprocess.run([str(binary), "--self-test"], check=True, timeout=90,
+                       env={**os.environ, "MAPINBOX_PAIRING_SELF_TEST": "1"})
         notices(folder)
         if mac:
             subprocess.run(["ditto", "-c", "-k", "--norsrc", str(folder),

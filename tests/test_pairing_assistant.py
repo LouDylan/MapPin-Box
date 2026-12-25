@@ -1,8 +1,12 @@
 import asyncio
 from contextlib import nullcontext
-from io import BytesIO
+from io import BytesIO, StringIO
 import json
 import multiprocessing
+import os
+from pathlib import Path
+import subprocess
+import sys
 import time
 from types import SimpleNamespace
 import unittest
@@ -11,6 +15,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pairing_assistant as app
 import usb_provision as usb
 from tools.build_pairing_assistant import archive_name
+from tools import build_pairing_assistant as builder
 
 PHONE = "00000000-0000000000000001"
 PORT = "/fixture/private-board-port"
@@ -23,6 +28,62 @@ def stalled_download(udid, repair_only, sender):
     # Model a blocking image GET or TSS POST that never yields to asyncio.
     sender.send_bytes(b"image")
     time.sleep(60)
+
+
+class PackagingTests(unittest.TestCase):
+    def test_only_windows_hides_a_console_and_both_bundles_run_the_real_test(self):
+        for system, platform, arch in [("Windows", "win32", "AMD64"), ("Darwin", "darwin", "arm64")]:
+            with self.subTest(system=system), \
+                 patch.object(builder, "sys", SimpleNamespace(platform=platform, executable="python")), \
+                 patch.object(builder.platform, "system", return_value=system), \
+                 patch.object(builder.platform, "machine", return_value=arch), \
+                 patch.object(builder.tempfile, "TemporaryDirectory", return_value=nullcontext("mock")), \
+                 patch.object(Path, "mkdir"), patch.object(Path, "rename"), \
+                 patch.object(builder, "notices"), patch.object(builder.shutil, "make_archive"), \
+                 patch.object(builder.subprocess, "run") as run:
+                builder.build(Path("output"))
+                package, check = run.call_args_list[:2]
+                args = package.args[0]
+                if system == "Windows":
+                    self.assertEqual(args[3:6], ["--console", "--hide-console", "hide-early"])
+                    self.assertNotIn("--windowed", args)
+                    self.assertTrue(check.args[0][0].endswith("MapinBox Pairing.exe"))
+                else:
+                    self.assertIn("--windowed", args)
+                    self.assertNotIn("--hide-console", args)
+                    self.assertTrue(check.args[0][0].endswith("MapinBox Pairing"))
+                self.assertEqual(check.args[0][1:], ["--self-test"])
+                self.assertEqual(check.kwargs["timeout"], 90)
+                self.assertTrue(check.kwargs["check"])
+                self.assertEqual(check.kwargs["env"]["MAPINBOX_PAIRING_SELF_TEST"], "1")
+
+    def test_only_the_build_test_and_its_worker_keep_diagnostic_streams(self):
+        marker = "MAPINBOX_PAIRING_SELF_TEST"
+        for args, building, diagnostic in [
+            ([], True, False), (["--self-test", "extra"], True, False),
+            (["--self-test"], False, False), (["--multiprocessing-fork"], False, False),
+            (["--self-test"], True, True), (["--multiprocessing-fork", "parent_pid=1"], True, True),
+        ]:
+            stdout, stderr = StringIO(), StringIO()
+            streams = SimpleNamespace(argv=["app", *args], stdin=None, stdout=stdout, stderr=stderr)
+            env = {marker: "1"} if building else {}
+            with self.subTest(args=args, building=building), patch.object(app, "sys", streams), \
+                 patch.object(app.os, "environ", env), patch.object(app.logging, "disable") as disable:
+                app._configure_streams()
+                for stream in (streams.stdin, streams.stdout, streams.stderr):
+                    self.addCleanup(stream.close)
+                self.assertEqual(streams.stdin.read(), "")
+                self.assertEqual(streams.stdout is stdout, diagnostic)
+                self.assertEqual(streams.stderr is stderr, diagnostic)
+                self.assertEqual(disable.called, not diagnostic)
+                self.assertEqual(marker in env, diagnostic)
+
+    def test_device_free_self_test_spawns_and_reaches_the_worker(self):
+        result = subprocess.run([sys.executable, "-B", app.__file__, "--self-test"], check=True, timeout=90,
+                                env={**os.environ, "MAPINBOX_PAIRING_SELF_TEST": "1"},
+                                capture_output=True, text=True)
+        self.assertIn("Pairing self-test is starting the worker.", result.stderr)
+        self.assertIn("Pairing self-test worker is ready.", result.stderr)
 
 
 class PairingTests(unittest.IsolatedAsyncioTestCase):
