@@ -1,4 +1,3 @@
-# Exclude third-party vendored frontend bundles and upstream crates from GitHub language statistics
+# Exclude third-party vendored frontend bundles from GitHub language statistics
 firmware/src/assets/maplibre-gl* linguist-vendored
 firmware/licenses/** linguist-vendored
-vendor/** linguist-vendored

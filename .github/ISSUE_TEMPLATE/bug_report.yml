@@ -8,8 +8,8 @@ body:
     attributes:
       label: Hardware Board
       options:
-        - Waveshare ESP32-WROVER-E (16MB/8MB)
         - ESP32-S3 N16R8
+        - Waveshare ESP32-WROVER-E (16MB/8MB)
         - Other (specify below)
     validations:
       required: true
@@ -50,12 +50,12 @@ body:
       placeholder: |
         1. Flash board with ...
         2. Connect over Bluetooth / Wi-Fi ...
-        3. Open http://mappin.local/ and ...
+        3. Open http://mapinbox.local/ and ...
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
       label: Serial Logs / Diagnostics (Redact personal keys & pairing secrets!)
-      description: Output from `mappin.py monitor` or Settings → Export Diagnostics. Never paste `.mappinbackup` files or API keys.
+      description: Output from `mapinbox.py monitor` or Settings → Export Diagnostics. Never paste `.mapinboxbackup` files or API keys.
       render: shell

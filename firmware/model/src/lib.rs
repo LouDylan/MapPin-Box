@@ -1,15 +1,21 @@
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
+#[path = "../../amap_origin.rs"]
+mod amap_origin;
 pub mod backup;
 pub mod button;
 pub mod indicator;
 pub mod maps;
+pub mod ota;
+pub mod provisioning;
+pub mod serial_frames;
 pub use maps::{MapChange, MapConfig, MapCredentials, MapProvider, MapRegion};
 
 use std::net::{IpAddr, Ipv4Addr};
 
 pub const HOTSPOT_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 71, 1);
-pub const CONTROL_HOST: &str = "mappin.local";
+pub const CONTROL_HOST: &str = "mapinbox.local";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ControlLink {
@@ -41,6 +47,11 @@ pub fn control_origin(local: IpAddr, host: &str, origin: Option<&str>) -> bool {
             .strip_prefix("http://")
             .is_some_and(|origin_host| origin_host.eq_ignore_ascii_case(host))
     })
+}
+
+/// Compare the common prefix of the upstream network and our /24.
+pub fn overlaps_hotspot(address: Ipv4Addr, prefix: u8) -> bool {
+    (u32::from(address) ^ u32::from(HOTSPOT_IP)).leading_zeros() >= u32::from(prefix.min(24))
 }
 
 /// Keep control on the accessory AP when the upstream station is enabled.
@@ -198,7 +209,7 @@ impl Place {
                 self.latitude = Some((lat * 10_000_000.0).round() / 10_000_000.0);
                 self.longitude = Some((lng * 10_000_000.0).round() / 10_000_000.0);
             }
-            _ => return Err("地点坐标无效，请重新选择地点".into()),
+            _ => return Err("这个地点无效，请重新选择".into()),
         }
         Ok(self)
     }
@@ -406,6 +417,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn detects_overlapping_upstream_subnets_on_both_sides_of_24() {
+        assert!(overlaps_hotspot(Ipv4Addr::new(192, 168, 70, 3), 23));
+        assert!(overlaps_hotspot(Ipv4Addr::new(192, 168, 71, 150), 26));
+        assert!(!overlaps_hotspot(Ipv4Addr::new(192, 168, 70, 3), 24));
+        assert!(!overlaps_hotspot(Ipv4Addr::new(172, 20, 10, 2), 28));
+        assert!(overlaps_hotspot(Ipv4Addr::UNSPECIFIED, 0));
+    }
+
+    #[test]
     fn control_api_accepts_hotspot_clients_and_rejects_upstream_clients() {
         for address in ["192.168.71.2", "192.168.71.254", "::ffff:192.168.71.2"] {
             assert!(control_client(address.parse().unwrap()));
@@ -468,12 +488,12 @@ mod tests {
             ));
             assert!(control_origin(
                 address,
-                "MAPPIN.LOCAL:80",
-                Some("http://mappin.local")
+                "MAPINBOX.LOCAL:80",
+                Some("http://mapinbox.local")
             ));
             assert!(!control_origin(
                 address,
-                "mappin.local",
+                "mapinbox.local",
                 Some(&format!("http://{host}"))
             ));
             assert!(!control_origin(
@@ -530,7 +550,7 @@ mod tests {
     #[test]
     fn hotspot_rename_preserves_the_password_for_null_or_empty_input() {
         let current = HotspotConfig {
-            ssid: "MapPin".into(),
+            ssid: "MapinBox".into(),
             password: " old pass ".into(),
         };
         for password in [None, Some(String::new())] {

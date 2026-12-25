@@ -6,7 +6,7 @@ import { observeGoogleAuthFailure } from './google-sdk.mjs';
 // Each renderer owns its overlays and coordinate boundary. The picker has no SDK branches.
 export function createMapView({ provider, api }, element, { onReady, onError, onPoint }) {
   const pin = () => { const n = document.createElement('div'); n.className = 'selected-map-pin'; n.innerHTML = icons['map-pin']; return n; };
-  const dot = () => { const n = document.createElement('div'); n.className = 'current-map-dot'; n.setAttribute('role', 'img'); n.setAttribute('aria-label', '盒子当前定位'); return n; };
+  const activePin = () => { const n = pin(); n.className = 'current-map-pin'; return n; };
   const global = ['google', 'osm'].includes(provider);
   const initial = global ? { latitude: 20, longitude: 0 } : { latitude: 31.2304, longitude: 121.4737 };
   const initialZoom = global ? 2 : 11;
@@ -23,7 +23,7 @@ export function createMapView({ provider, api }, element, { onReady, onError, on
       current(place, center = false) {
         if (!place) { if (currentMarker) map.remove(currentMarker); currentMarker = null; return; }
         const pos = toMapPoint(place);
-        if (!currentMarker) { currentMarker = new api.Marker({ position: pos, content: dot(), anchor: 'center', clickable: false, zIndex: 140 }); map.add(currentMarker); }
+        if (!currentMarker) { currentMarker = new api.Marker({ position: pos, content: activePin(), anchor: 'bottom-center', clickable: false, zIndex: 140 }); map.add(currentMarker); }
         else currentMarker.setPosition(pos);
         if (center) map.setZoomAndCenter(16, pos, true);
       } };
@@ -40,7 +40,7 @@ export function createMapView({ provider, api }, element, { onReady, onError, on
       current(place, center = false) {
         if (!place) { currentMarker?.remove(); currentMarker = null; return; }
         const pos = [place.longitude, place.latitude];
-        if (!currentMarker) currentMarker = new api.Marker({ element: dot(), anchor: 'center' }).setLngLat(pos).addTo(map);
+        if (!currentMarker) currentMarker = new api.Marker({ element: activePin(), anchor: 'bottom' }).setLngLat(pos).addTo(map);
         else currentMarker.setLngLat(pos);
         if (center) map.jumpTo({ center: pos, zoom: 16 });
       } };
@@ -53,7 +53,7 @@ export function createMapView({ provider, api }, element, { onReady, onError, on
     map.addListener('click', event => { if (event.latLng) point(event.latLng.lat(), event.latLng.lng()); });
     class Pin extends api.OverlayView {
       constructor(isCurrent = false) { super(); this.isCurrent = isCurrent; }
-      onAdd() { this.node = this.isCurrent ? dot() : pin(); this.node.classList.add(this.isCurrent ? 'google-current-pin' : 'google-map-pin'); this.getPanes().overlayMouseTarget.append(this.node); }
+      onAdd() { this.node = this.isCurrent ? activePin() : pin(); this.node.classList.add(this.isCurrent ? 'google-current-pin' : 'google-map-pin'); this.getPanes().overlayMouseTarget.append(this.node); }
       draw() { if (!this.node || !this.pos) return; const p = this.getProjection().fromLatLngToDivPixel(this.pos); if (p) { this.node.style.left = p.x + 'px'; this.node.style.top = p.y + 'px'; } }
       onRemove() { this.node?.remove(); }
       move(pos) { this.pos = pos; this.draw(); }
@@ -69,20 +69,23 @@ export function createMapView({ provider, api }, element, { onReady, onError, on
         if (center) { map.setCenter(pos); map.setZoom(16); }
       } };
   }
+  const pinUrl = active => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(icons['map-pin']
+    .replace('fill="none"', 'fill="' + (active ? '#275dad' : 'white') + '" color="#275dad"')
+    .replace('<circle ', '<circle fill="white" stroke="' + (active ? 'white' : '#275dad') + '" '));
   const map = new api.Map(element.id, { projection: 'EPSG:900913' });
   map.addEventListener('load', loaded);
   map.centerAndZoom(new api.LngLat(initial.longitude, initial.latitude), initialZoom);
   map.addEventListener('click', event => point(event.lnglat.getLat(), event.lnglat.getLng()));
   // The SDK exposes LocalSearch against the same map instance.
   return { nativeMap: map, zoomIn: () => map.zoomIn(), zoomOut: () => map.zoomOut(), destroy() { map.clearOverLays(); map.remove?.(); element.replaceChildren(); },
-    show(place) { const pos = new api.LngLat(place.longitude, place.latitude); if (!marker) { const svg = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(icons['map-pin'].replace('<svg ', '<svg fill="white" color="#275dad" ')); marker = new api.Marker(pos, { icon: new api.Icon({ iconUrl: svg, iconSize: new api.Point(34, 40), iconAnchor: new api.Point(17, 40) }) }); map.addOverLay(marker); } else marker.setLngLat(pos); map.centerAndZoom(pos, 16); },
+    show(place) { const pos = new api.LngLat(place.longitude, place.latitude); if (!marker) { const svg = pinUrl(false); marker = new api.Marker(pos, { icon: new api.Icon({ iconUrl: svg, iconSize: new api.Point(34, 40), iconAnchor: new api.Point(17, 40) }) }); map.addOverLay(marker); } else marker.setLngLat(pos); map.centerAndZoom(pos, 16); },
     clear() { if (marker) map.removeOverLay(marker); marker = null; },
     current(place, center = false) {
       if (!place) { if (currentMarker) map.removeOverLay(currentMarker); currentMarker = null; return; }
       const pos = new api.LngLat(place.longitude, place.latitude);
       if (!currentMarker) {
-        const svg = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"><circle cx="9" cy="9" r="7" fill="#275dad" stroke="white" stroke-width="3"/></svg>');
-        currentMarker = new api.Marker(pos, { icon: new api.Icon({ iconUrl: svg, iconSize: new api.Point(18, 18), iconAnchor: new api.Point(9, 9) }) }); map.addOverLay(currentMarker);
+        const svg = pinUrl(true);
+        currentMarker = new api.Marker(pos, { icon: new api.Icon({ iconUrl: svg, iconSize: new api.Point(34, 40), iconAnchor: new api.Point(17, 40) }) }); map.addOverLay(currentMarker);
       } else currentMarker.setLngLat(pos);
       if (center) map.centerAndZoom(pos, 16);
     } };

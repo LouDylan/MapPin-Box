@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Build the selected MapPin-Box firmware and collect its Cargo artifacts."""
+"""Build the selected MapinBox firmware and collect its Cargo artifacts."""
 
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -25,14 +26,14 @@ def ensure_pan_idf_checkout(commit: str) -> None:
         subprocess.run(["git", "init"], cwd=repo, check=True)
         subprocess.run(["git", "remote", "add", "origin", ESP_IDF_REPO], cwd=repo, check=True)
         subprocess.run(["git", "fetch", "--depth", "1", "origin", commit], cwd=repo, check=True)
-        subprocess.run(["git", "checkout", "-B", "mappin-pan-sdk", "FETCH_HEAD"], cwd=repo, check=True)
+        subprocess.run(["git", "checkout", "-B", "mapinbox-pan-sdk", "FETCH_HEAD"], cwd=repo, check=True)
         subprocess.run(
             ["git", "submodule", "update", "--init", "--recursive", "--depth", "1"],
             cwd=repo,
             check=True,
         )
     else:
-        subprocess.run(["git", "branch", "-f", "mappin-pan-sdk", commit], cwd=repo, check=False)
+        subprocess.run(["git", "branch", "-f", "mapinbox-pan-sdk", commit], cwd=repo, check=False)
 
 
 def write_partition_defaults() -> Path:
@@ -48,12 +49,25 @@ def write_partition_defaults() -> Path:
     return generated
 
 
+def check_hotspot_dns(chip: str, sdk_build: Path) -> None:
+    """Check what IDF actually compiled, including builds reusing a target directory."""
+    if chip != "esp32s3":
+        return
+    header = sdk_build / "config" / "sdkconfig.h"
+    if not header.is_file() or re.search(
+        r"^\s*#\s*define\s+CONFIG_LWIP_DHCPS_ADD_DNS\b", header.read_text(encoding="utf-8"), re.M
+    ):
+        raise SystemExit("ESP32-S3 热点 DNS 配置未生效，请检查 sdkconfig.defaults.esp32s3 和本地覆盖配置")
+
+
 def build(chip: str) -> tuple[Path, Path]:
     executable = sdk_build = None
     command = ["cargo", "+esp", "build", "--release", "--locked", "--target",
                f"xtensa-{chip}-espidf",
                "--message-format=json-render-diagnostics"]
     env = dict(os.environ, MCU=chip)
+    for secret in ("AMAP_JS_KEY", "AMAP_SECURITY_CODE"):
+        env.pop(secret, None)
     partition_defaults = write_partition_defaults()
     base_defaults = env.get("ESP_IDF_SDKCONFIG_DEFAULTS", "sdkconfig.defaults")
     env["ESP_IDF_SDKCONFIG_DEFAULTS"] = f"{base_defaults};{partition_defaults.as_posix()}"
@@ -72,7 +86,7 @@ def build(chip: str) -> tuple[Path, Path]:
         for line in cargo.stdout:
             message = json.loads(line)
             reason = message["reason"]
-            if reason == "compiler-artifact" and message["target"]["name"] == "mappin-box":
+            if reason == "compiler-artifact" and message["target"]["name"] == "mapinbox":
                 if message["executable"]:
                     executable = Path(message["executable"])
             elif reason == "build-script-executed":
@@ -85,14 +99,15 @@ def build(chip: str) -> tuple[Path, Path]:
         if cargo.wait():
             raise SystemExit(cargo.returncode)
     if executable is None or sdk_build is None:
-        raise SystemExit("未找到本次构建的MapPin-Box程序或 ESP-IDF 产物")
+        raise SystemExit("未找到本次构建的MapinBox程序或 ESP-IDF 产物")
+    check_hotspot_dns(chip, sdk_build)
     return executable, sdk_build
 
 
 def main() -> None:
-    board = os.environ.get("MAPPIN_BOARD", "esp32-s3")
+    board = os.environ.get("MAPINBOX_BOARD", "esp32-s3")
     if board not in CHIPS:
-        raise SystemExit("MAPPIN_BOARD 请选择 esp32-s3 或 wrover-e")
+        raise SystemExit("MAPINBOX_BOARD 请选择 esp32-s3 或 wrover-e")
     executable, sdk_build = build(CHIPS[board])
     output = OUTPUT if board == "esp32-s3" else OUTPUT / board
     artifacts = (
@@ -106,7 +121,7 @@ def main() -> None:
     output.mkdir(parents=True, exist_ok=True)
     for artifact in artifacts:
         shutil.copyfile(artifact, output / artifact.name)
-    print(f"MapPin-Box固件已构建：{output}")
+    print(f"MapinBox固件已构建：{output}")
 
 
 if __name__ == "__main__":

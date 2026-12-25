@@ -64,6 +64,11 @@ pub struct MapConfig {
     pub domestic_provider: Option<MapProvider>,
     pub global_provider: Option<MapProvider>,
     pub amap: MapCredentials,
+    // Supplied only by the running firmware, never by NVS or a restored backup.
+    #[serde(skip)]
+    pub amap_origin: Option<&'static str>,
+    #[serde(skip)]
+    pub revision: u32,
     pub google_key: String,
     pub tianditu_key: String,
 }
@@ -74,11 +79,23 @@ pub struct MapChange {
     pub region: Option<MapRegion>,
     pub key: Option<String>,
     pub security_code: Option<String>,
+    #[serde(default)]
+    pub use_system_amap: bool,
 }
 
 impl MapConfig {
-    pub fn seed_amap(&mut self, credentials: MapCredentials) -> Result<bool, String> {
+    pub fn amap_mode(&self) -> &'static str {
         if self.amap.configured() {
+            "personal"
+        } else if self.amap_origin.is_some() {
+            "system"
+        } else {
+            "unconfigured"
+        }
+    }
+
+    pub fn seed_amap(&mut self, credentials: MapCredentials) -> Result<bool, String> {
+        if self.has(MapProvider::Amap) {
             return Ok(false);
         }
         self.amap = credentials.validate()?;
@@ -99,7 +116,7 @@ impl MapConfig {
 
     pub fn has(&self, provider: MapProvider) -> bool {
         match provider {
-            MapProvider::Amap => self.amap.configured(),
+            MapProvider::Amap => self.amap.configured() || self.amap_origin.is_some(),
             MapProvider::Osm => true,
             MapProvider::Google => valid_key(&self.google_key),
             MapProvider::Tianditu => valid_key(&self.tianditu_key),
@@ -126,6 +143,16 @@ impl MapConfig {
         }
         let key = change.key.unwrap_or_default().trim().to_owned();
         let security_code = change.security_code.unwrap_or_default().trim().to_owned();
+        if change.use_system_amap {
+            if change.provider != MapProvider::Amap
+                || self.amap_origin.is_none()
+                || !key.is_empty()
+                || !security_code.is_empty()
+            {
+                return Err("无法切换到系统高德".into());
+            }
+            next.amap = MapCredentials::default();
+        }
         match change.provider {
             MapProvider::Amap if !key.is_empty() || !security_code.is_empty() => {
                 next.amap = MapCredentials { key, security_code }.validate()?;
@@ -182,6 +209,11 @@ impl MapConfig {
 
     /// Only send the active provider's credentials to the browser.
     pub fn public(&self) -> serde_json::Value {
+        if self.provider == MapProvider::Amap && self.amap_mode() == "system" {
+            return serde_json::json!({"provider": self.provider, "amap_origin": self.amap_origin,
+                "configured": true, "configured_providers": self.available(),
+                "regional_providers": self.regional_providers()});
+        }
         let (key, security_code) = match self.provider {
             MapProvider::Amap => (self.amap.key.as_str(), self.amap.security_code.as_str()),
             MapProvider::Google => (self.google_key.as_str(), ""),
@@ -197,6 +229,80 @@ impl MapConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_amap_is_runtime_only_and_never_imports_a_usb_profile() {
+        let mut config = MapConfig {
+            amap_origin: Some("https://worker.example.test"),
+            ..Default::default()
+        };
+        assert!(config.configured());
+        assert_eq!(config.amap_mode(), "system");
+        assert_eq!(config.regional_providers()["domestic"], "amap");
+        let public = config.public();
+        assert_eq!(public["amap_origin"], "https://worker.example.test");
+        assert!(public.get("key").is_none() && public.get("security_code").is_none());
+        assert!(
+            !config
+                .seed_amap(MapCredentials {
+                    key: "k".repeat(32),
+                    security_code: "s".repeat(32)
+                })
+                .unwrap()
+        );
+        assert!(config.amap.key.is_empty());
+        let mut stored = serde_json::to_value(config).unwrap();
+        assert!(stored.get("amap_origin").is_none());
+        stored["amap_origin"] = serde_json::json!("https://attacker.example.test");
+        let disabled: MapConfig = serde_json::from_value(stored).unwrap();
+        assert_eq!(disabled.amap_mode(), "unconfigured");
+        assert!(!disabled.configured());
+    }
+
+    #[test]
+    fn personal_amap_wins_until_explicitly_cleared_on_a_system_build() {
+        let change = |value| serde_json::from_value::<MapChange>(value).unwrap();
+        let system = MapConfig {
+            amap_origin: Some("https://worker.example.test"),
+            ..Default::default()
+        };
+        let mine = system
+            .change(change(serde_json::json!({
+                "provider":"amap", "key":"k".repeat(32), "security_code":"s".repeat(32)
+            })))
+            .unwrap();
+        assert_eq!(mine.amap_mode(), "personal");
+        assert!(mine.public().get("amap_origin").is_none());
+        let world = mine
+            .change(change(serde_json::json!({"provider":"osm"})))
+            .unwrap();
+        assert_eq!(world.public()["key"], "");
+        assert_eq!(world.public()["security_code"], "");
+        assert!(world.public().get("amap_origin").is_none());
+        let clear = || {
+            change(
+                serde_json::json!({"provider":"amap", "region":"domestic", "use_system_amap":true}),
+            )
+        };
+        assert!(MapConfig::default().change(clear()).is_err());
+        assert!(
+            mine.change(change(
+                serde_json::json!({"provider":"osm","use_system_amap":true})
+            ))
+            .is_err()
+        );
+        assert!(
+            mine.change(change(
+                serde_json::json!({"provider":"amap","key":"k".repeat(32),"use_system_amap":true})
+            ))
+            .is_err()
+        );
+        let cleared = world.change(clear()).unwrap();
+        assert_eq!(cleared.amap_mode(), "system");
+        assert_eq!(cleared.provider, MapProvider::Osm);
+        assert!(cleared.amap.key.is_empty() && cleared.amap.security_code.is_empty());
+        assert!(mine.amap.configured());
+    }
 
     #[test]
     fn usb_defaults_fill_missing_amap_without_changing_selected_maps_or_overwriting_keys() {
@@ -236,6 +342,7 @@ mod tests {
         };
         let google = old
             .change(MapChange {
+                use_system_amap: false,
                 provider: MapProvider::Google,
                 region: None,
                 key: Some("g".repeat(39)),
@@ -244,6 +351,7 @@ mod tests {
             .unwrap();
         let osm = google
             .change(MapChange {
+                use_system_amap: false,
                 provider: MapProvider::Osm,
                 region: None,
                 key: None,
@@ -252,6 +360,7 @@ mod tests {
             .unwrap();
         let amap = osm
             .change(MapChange {
+                use_system_amap: false,
                 provider: MapProvider::Amap,
                 region: None,
                 key: None,
@@ -275,6 +384,7 @@ mod tests {
         };
         assert!(
             old.change(MapChange {
+                use_system_amap: false,
                 provider: MapProvider::Amap,
                 region: None,
                 key: Some("new".repeat(11)),
@@ -284,6 +394,7 @@ mod tests {
         );
         assert!(
             old.change(MapChange {
+                use_system_amap: false,
                 provider: MapProvider::Tianditu,
                 region: None,
                 key: Some("short".into()),
@@ -301,6 +412,7 @@ mod tests {
         assert_eq!(value.regional_providers()["global"], "osm");
         let value = value
             .change(MapChange {
+                use_system_amap: false,
                 provider: MapProvider::Osm,
                 region: None,
                 key: None,
@@ -317,6 +429,7 @@ mod tests {
         assert_eq!(value.regional_providers()["domestic"], "tianditu");
         let world = value
             .change(MapChange {
+                use_system_amap: false,
                 provider: MapProvider::Google,
                 region: None,
                 key: None,
@@ -338,6 +451,7 @@ mod tests {
         };
         let saved = current
             .change(MapChange {
+                use_system_amap: false,
                 provider: MapProvider::Google,
                 region: Some(MapRegion::Global),
                 key: Some("g".repeat(39)),
@@ -348,6 +462,7 @@ mod tests {
         assert_eq!(saved.regional_providers()["global"], "google");
         let world = saved
             .change(MapChange {
+                use_system_amap: false,
                 provider: MapProvider::Google,
                 region: None,
                 key: None,
@@ -356,6 +471,7 @@ mod tests {
             .unwrap();
         let domestic = world
             .change(MapChange {
+                use_system_amap: false,
                 provider: MapProvider::Tianditu,
                 region: Some(MapRegion::Domestic),
                 key: Some("t".repeat(32)),
@@ -374,6 +490,7 @@ mod tests {
         assert!(
             current
                 .change(MapChange {
+                    use_system_amap: false,
                     provider: MapProvider::Google,
                     region: Some(MapRegion::Domestic),
                     key: Some("g".repeat(39)),
@@ -402,6 +519,7 @@ mod tests {
         assert_eq!(migrated.tianditu_key, current.tianditu_key);
         let explicit = migrated
             .change(MapChange {
+                use_system_amap: false,
                 provider: MapProvider::Google,
                 region: Some(MapRegion::Global),
                 key: None,

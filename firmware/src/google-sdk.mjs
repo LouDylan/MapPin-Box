@@ -20,7 +20,7 @@ function unauthorized() {
 function start(key) {
   return new Promise((resolve, reject) => {
     let node = null, settled = false;
-    const callback = '__i4GoogleReady' + ++attempt;
+    const callback = '__mapinboxGoogleReady' + ++attempt;
     const finish = (error, api) => {
       if (settled) return;
       settled = true; clearTimeout(timer); rejectLoad = null;

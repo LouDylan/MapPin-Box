@@ -24,5 +24,5 @@ test('detectLanguage honors saved choice first, then browser locale', () => {
 test('t interpolates placeholders cleanly in both languages', () => {
   assert.equal(t('elapsed_sec', { n: 12 }, 'zh-CN'), '12 秒');
   assert.equal(t('elapsed_sec', { n: 12 }, 'en'), '12s');
-  assert.equal(t('status_setting_title', { label: 'Tokyo' }, 'en'), 'Setting: Tokyo');
+  assert.equal(t('status_setting_title', { label: 'Tokyo' }, 'en'), 'Setting location to Tokyo');
 });

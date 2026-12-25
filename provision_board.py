@@ -12,7 +12,7 @@ from pymobiledevice3.pair_records import (
     iter_remote_pair_records_by_identifier,
 )
 
-from phones import resolve_udid
+from phones import resolve_udid, same_id
 import usb_provision
 from usb_provision import board_port
 
@@ -21,7 +21,7 @@ async def pairing_bundle(udid, profile=None):
     lockdown = await get_usbmux_pairing_record(udid)
     if not lockdown:
         raise RuntimeError("Mac 中没有这台 iPhone 的 USB 信任配对资料。")
-    remote = next((r for identifier, _, r in iter_remote_pair_records_by_identifier() if identifier == udid), None)
+    remote = next((r for identifier, _, r in iter_remote_pair_records_by_identifier() if same_id(identifier, udid)), None)
     if not remote:
         raise RuntimeError("缺少无线配对资料，请先完成 RemotePairing。")
     public = Ed25519PrivateKey.from_private_bytes(remote["private_key"]).public_key().public_bytes_raw()

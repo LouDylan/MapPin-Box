@@ -2,9 +2,10 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f6f8">
-<title>MapPin-Box</title>
+<title>MapinBox</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
 <script type="module" src="/app.js"></script>
@@ -12,24 +13,39 @@
 <body>
 <div class="shell">
 <header class="header">
-  <div class="brand"><span class="brand-mark" data-lucide="locate-fixed" aria-hidden="true"></span><h1 class="brand-name">MapPin-Box<small data-i18n="brand_subtitle">定位盒</small></h1><span id="connection" class="connection" data-online="false" role="status"><i aria-hidden="true"></i><span id="connection-label">连接中</span></span><span id="preview-label" class="preview-label" data-i18n="preview_badge" hidden>交互预览</span></div>
+  <div class="brand"><span class="brand-mark" data-lucide="locate-fixed" aria-hidden="true"></span><h1 class="brand-name">MapinBox</h1><span id="connection" class="connection" data-online="false" role="status"><i aria-hidden="true"></i><span id="connection-label">连接中</span></span></div>
   <div class="header-actions"><button id="lang-toggle" class="muted-button lang-toggle" type="button" aria-label="Switch language">EN</button><a id="open-settings" class="muted-button" href="/admin" data-i18n-aria="settings" aria-label="设置"><span data-lucide="settings-2" aria-hidden="true"></span><span data-i18n="settings">设置</span></a></div>
 </header>
 <main>
-  <p id="preview-notice" class="preview-notice" data-i18n="preview_notice" hidden>地点搜索与地图为真实数据，定位操作仅演示，不会修改手机位置。</p>
+  <p id="preview-notice" class="preview-notice" data-i18n="preview_notice" hidden>演示不会改变手机定位。先选地点，确认后再定位。</p>
   <div id="offline-banner" class="offline-banner" hidden role="status"><span data-lucide="wifi" aria-hidden="true"></span><span id="offline-text">无法连接盒子，请检查供电和 Wi-Fi。</span><button id="reconnect" type="button">重新连接</button></div>
   <section id="position-card" class="position-card" data-mode="unknown" aria-labelledby="current-title">
-    <div class="position-icon"><span data-lucide="locate-fixed" aria-hidden="true"></span></div>
-    <div class="status-body"><div class="status-heading"><span data-i18n="current_setting">当前设置</span><span id="mode-label" class="mode-label">读取中</span></div><h2 id="current-title" aria-live="polite">正在连接</h2><p id="current-caption" class="card-caption">正在读取定位状态。</p><div id="activity" class="activity" hidden><span class="spinner" data-lucide="loader-circle" aria-hidden="true"></span><span id="activity-label" class="sr-only">正在执行</span><span id="elapsed">0 秒</span></div></div>
+    <div class="status-body"><div class="status-heading"><span class="active-pin" data-lucide="map-pin" aria-hidden="true"></span><span id="mode-label" class="mode-label">读取中</span></div><h2 id="current-title" aria-live="polite">正在连接</h2><p id="current-caption" class="card-caption">正在读取定位状态。</p><div id="activity" class="activity" hidden><span class="spinner" data-lucide="loader-circle" aria-hidden="true"></span><span id="activity-label" class="sr-only">正在执行</span><span id="elapsed">0 秒</span></div></div>
     <button id="restore" class="secondary position-restore" type="button"><span data-lucide="rotate-ccw" aria-hidden="true"></span><span id="restore-label">恢复真实定位</span></button>
   </section>
   <section id="error-panel" class="error-panel" hidden aria-live="polite"><strong data-i18n="op_failed">操作未完成</strong><p id="error-message"></p><a class="text-button" href="/admin/help#iphone" data-i18n="help_iphone_link">接入或重新准备 iPhone</a><details><summary data-i18n="details">详细信息</summary><pre id="error-detail"></pre></details></section>
-  <div class="workspace">
-      <div class="destination-search"><div class="search-region" role="group" aria-label="Search region"><button id="region-domestic" type="button" aria-pressed="true" data-i18n="region_domestic">国内</button><button id="region-global" type="button" aria-pressed="false" data-i18n="region_global">国外</button><span id="region-progress" role="status" data-i18n="switching" hidden>切换中…</span></div><label class="sr-only" for="destination-query" data-i18n="search_placeholder">搜索地点或地址</label><form id="destination-form" class="destination-form" role="search"><span data-lucide="search" aria-hidden="true"></span><input id="destination-query" type="search" placeholder="搜索地点或地址" data-i18n-placeholder="search_placeholder" enterkeyhint="search" autocomplete="off" maxlength="120" aria-controls="search-results"><button id="clear-query" class="search-clear" type="button" aria-label="Clear search" hidden><span data-lucide="x" aria-hidden="true"></span></button><button id="destination-submit" class="primary" type="submit" data-i18n="search_btn">搜索</button></form><div id="search-setup" class="search-setup" hidden><span data-i18n="check_map_config">检查地图配置</span><button id="configure-map" type="button" data-i18n="go_configure">去配置</button></div></div>
+  <div id="workspace" class="workspace">
+      <div class="destination-search">
+        <div class="search-region" role="group" aria-label="Location options">
+          <h2 id="offline-title" data-i18n="offline_pick" hidden>离线选点</h2>
+          <button id="region-domestic" type="button" aria-pressed="true" data-i18n="region_domestic">国内</button><button id="region-global" type="button" aria-pressed="false" data-i18n="region_global">国外</button><span id="region-progress" role="status" data-i18n="switching" hidden>切换中…</span>
+          <button id="offline-toggle" type="button" aria-controls="offline-panel" aria-expanded="false">离线选点</button>
+        </div>
+        <p id="offline-hint" data-i18n="offline_hint" hidden>保持手机与盒子连接。点常用地点、最近地点或示例先预览，确认后再定位。</p>
+        <label class="sr-only" for="destination-query" data-i18n="search_placeholder">搜索地点或地址</label><form id="destination-form" class="destination-form" role="search"><span data-lucide="search" aria-hidden="true"></span><input id="destination-query" type="search" placeholder="搜索地点或地址" data-i18n-placeholder="search_placeholder" enterkeyhint="search" autocomplete="off" maxlength="120" aria-controls="search-results"><button id="clear-query" class="search-clear" type="button" aria-label="Clear search" hidden><span data-lucide="x" aria-hidden="true"></span></button><button id="destination-submit" class="primary" type="submit" data-i18n="search_btn">搜索</button></form></div>
       <section id="search-view" class="places-panel" aria-labelledby="search-results-title" hidden><div class="list-heading"><h2 id="search-results-title"><span data-i18n="search_results_title">搜索结果</span><span id="result-count" class="count"></span></h2></div><p id="search-message" class="search-message" role="status"></p><div id="search-results" class="search-results"></div><button id="search-globally" class="text-button search-globally" type="button" data-i18n="search_globally" hidden>改用国外搜索</button><p id="search-credit" class="search-credit"></p></section>
     <section class="map-panel" aria-label="Map confirmation">
-      <div class="map-frame"><div id="place-map" role="region" aria-label="Location map" tabindex="0"></div><div id="map-loading" class="map-loading" role="status" aria-label="Loading map"><span class="spinner" data-lucide="loader-circle" aria-hidden="true"></span></div><div class="map-controls"><button id="map-recenter" class="icon-button" type="button" aria-label="Recenter on active location" disabled><span data-lucide="crosshair" aria-hidden="true"></span></button><div class="zoom-controls"><button id="map-zoom-in" class="icon-button" type="button" aria-label="Zoom in"><span data-lucide="plus" aria-hidden="true"></span></button><button id="map-zoom-out" class="icon-button" type="button" aria-label="Zoom out"><span data-lucide="minus" aria-hidden="true"></span></button></div></div><div id="map-warning" class="map-warning" role="status" hidden><span id="map-warning-text" data-i18n="map_warning_default">地图暂时无法加载，请检查互联网连接。</span><button id="map-retry" type="button" data-i18n="retry">重试</button></div></div>
-      <div id="place-detail" class="place-detail" hidden><div class="selected-copy"><h2 id="selected-name"></h2><p id="selected-address" hidden></p></div><div class="place-actions"><button id="save-selection" class="secondary" type="button" disabled><span data-lucide="star" aria-hidden="true"></span><span id="save-selection-label" data-i18n="favorite">收藏</span></button><button id="apply-selection" class="primary" type="button" disabled><span data-lucide="locate-fixed" aria-hidden="true"></span><span id="apply-selection-label" data-i18n="apply_here">定位到这里</span></button></div><p id="selection-status" class="selection-status" role="status" hidden></p></div>
+      <div id="map-frame" class="map-frame"><div id="place-map" role="region" aria-label="Location map" tabindex="0"></div><div id="map-loading" class="map-loading" role="status" aria-label="Loading map"><span class="spinner" data-lucide="loader-circle" aria-hidden="true"></span></div><div class="map-controls"><button id="map-recenter" class="icon-button" type="button" aria-label="Recenter on active location" disabled><span data-lucide="crosshair" aria-hidden="true"></span></button><div class="zoom-controls"><button id="map-zoom-in" class="icon-button" type="button" aria-label="Zoom in"><span data-lucide="plus" aria-hidden="true"></span></button><button id="map-zoom-out" class="icon-button" type="button" aria-label="Zoom out"><span data-lucide="minus" aria-hidden="true"></span></button></div></div><div id="map-warning" class="map-warning" role="status" hidden><span id="map-warning-text" data-i18n="map_warning_default">地图暂时无法加载，请检查互联网连接。</span><button id="map-retry" type="button" data-i18n="retry">重试</button><button id="map-alternative" type="button" hidden></button><button id="map-offline" type="button" data-i18n="offline_pick">离线选点</button></div></div>
+      <section id="offline-panel" aria-labelledby="offline-title" hidden>
+        <h3 data-i18n="offline_examples">示例地点</h3>
+        <div class="example-places">
+          <button type="button" data-example="shanghai" data-i18n="example_shanghai">上海市中心</button>
+          <button type="button" data-example="hongqiao" data-i18n="example_hongqiao">上海虹桥站</button>
+          <button type="button" data-example="london" data-i18n="example_london">伦敦大本钟</button>
+          <button type="button" data-example="tokyo" data-i18n="example_tokyo">东京涩谷</button>
+        </div>
+      </section>
+      <div id="place-detail" class="place-detail" hidden><div class="selected-copy"><div class="status-heading" aria-live="polite"><span data-lucide="map-pin" aria-hidden="true"></span><span id="selection-label"></span></div><h2 id="selected-name"></h2><p id="selected-address" hidden></p></div><div class="place-actions"><button id="save-selection" class="secondary" type="button" disabled><span data-lucide="star" aria-hidden="true"></span><span id="save-selection-label" data-i18n="favorite">收藏</span></button><button id="apply-selection" class="primary" type="button" disabled><span data-lucide="locate-fixed" aria-hidden="true"></span><span id="apply-selection-label" data-i18n="apply_here">定位到这里</span></button></div><p id="selection-status" class="selection-status" role="status" hidden></p></div>
     </section>
       <section id="library-view" class="places-panel" aria-label="Saved places"><div class="library-toolbar"><div class="library-tabs" role="tablist" aria-label="Saved places"><button id="favorites-tab" type="button" role="tab" aria-selected="true" aria-controls="favorites-pane"><span data-i18n="tab_favorites">常用地点</span><span id="favorite-count" class="count">0</span></button><button id="recent-tab" type="button" role="tab" aria-selected="false" aria-controls="recent-pane" tabindex="-1"><span data-i18n="tab_recent">最近使用</span><span id="recent-count" class="count">0</span></button></div></div>
         <section id="favorites-pane" role="tabpanel" aria-labelledby="favorites-tab"><div id="search-wrap" class="favorite-filter" hidden><span data-lucide="search" aria-hidden="true"></span><label class="sr-only" for="search" data-i18n="filter_favorites">筛选常用地点</label><input id="search" type="search" placeholder="筛选常用地点" data-i18n-placeholder="filter_favorites" autocomplete="off"></div><div id="favorites-list" class="favorites-list"><p class="empty-loading" data-i18n="loading_favorites">正在读取收藏…</p></div></section>
@@ -37,7 +53,6 @@
       </section>
   </div>
 </main>
-
 </div>
 <dialog id="place-dialog" aria-labelledby="dialog-title"><form id="place-form" novalidate><div class="dialog-heading"><h2 id="dialog-title" data-i18n="edit_favorite">编辑收藏</h2><button id="close-dialog" class="icon-button" type="button" aria-label="Close"><span data-lucide="x" aria-hidden="true"></span></button></div><p id="saved-place-address" class="saved-place-address"></p><label for="place-name"><span data-i18n="place_name_label">地点名称</span> <small data-i18n="max_64_chars">最多64个字</small></label><input id="place-name" type="text" maxlength="256" autocomplete="off"><p id="form-error" class="form-error" role="alert" hidden></p><div class="dialog-actions"><button id="save-place" class="primary" type="submit" data-i18n="save_changes">保存修改</button><button id="delete-place" class="danger-link" type="button" data-i18n="delete_favorite">删除收藏</button></div></form></dialog>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

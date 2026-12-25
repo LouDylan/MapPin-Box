@@ -18,3 +18,20 @@
 .help-phone{font-size:13px;line-height:1.8;color:var(--muted);overflow-wrap:anywhere}.help-phone strong{font-weight:500;color:var(--ink)}.help-phone>span{margin-left:8px;font-size:12px}.setup-steps{margin:22px 0 0;padding-left:21px;font-size:13px;line-height:1.8}.setup-steps li+li{margin-top:18px}.setup-steps strong{font-weight:600}.setup-steps p{color:var(--muted);margin-top:4px;overflow-wrap:anywhere}.help-section code{font-size:12px;color:var(--ink);overflow-wrap:anywhere}.setup-recovery{margin-top:22px!important;padding-top:18px;border-top:1px solid var(--line)}
 @media(max-width:1000px){.region-settings{grid-template-columns:1fr;gap:26px}.map-region-form+.map-region-form{border-left:0;border-top:1px solid var(--line);padding:24px 0 0}}
 @media(max-width:680px){.admin-header{min-height:72px;gap:12px}.admin-header .preview-label{display:none}.admin-toolbar{padding:12px 0 16px;gap:10px}.admin-toolbar #admin-restore{min-height:44px;font-size:12px}.admin-toolbar>div{gap:8px}.admin-toolbar .muted-button,.admin-toolbar .secondary{min-height:40px;font-size:11px}.admin-section{padding:22px 18px}.section-heading h2{font-size:16px}.map-region-form h3{font-size:15px}.section-meta,.admin-form label,.field-note{font-size:12px}.admin-form select{font-size:16px;min-height:46px}.admin-form input{font-size:16px;min-height:46px}.form-actions button{min-height:44px;font-size:13px}.form-actions a{font-size:12px}.info-grid dt{font-size:12px}.info-grid dd{font-size:14px}.section-hint,.inline-message,.inline-notice{font-size:12px;line-height:1.8}.help-section dl{font-size:13px}.help-phone>span{display:block;margin:4px 0 0}.setup-steps{font-size:13px}.help-section>a{font-size:12px;min-height:36px}}
+
+/* The public demo has no board to configure. */
+[data-static-demo=true] .admin-section>h2{font-size:18px;font-weight:600;margin:0 0 12px}
+[data-static-demo=true] .admin-section>p{font-size:15px;line-height:1.6;max-width:56ch}
+[data-static-demo=true] .admin-page-picker select{min-height:44px;font-size:16px}
+@media(max-width:680px){
+ .admin-header .brand-mark,.admin-header .brand-name small{display:none}
+ .admin-header .brand,.admin-header .header-actions{gap:8px}
+ .admin-header .connection{font-size:12px}
+ .admin-header .back-link,.admin-header .lang-toggle{min-height:44px;padding:0 4px}
+ .admin-header .lang-toggle{min-width:44px}
+ [data-static-demo=true] .admin-toolbar button{font-size:13px}
+}
+@media(max-width:390px){
+ .admin-header .back-link>span:first-child{display:none}
+ .admin-header .connection{white-space:normal}
+}

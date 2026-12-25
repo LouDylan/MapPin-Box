@@ -130,7 +130,7 @@ NEXT_JOB = 1
 NEXT_FAVORITE = max((p['id'] for p in PLACES), default=0)+1
 
 
-WIFI = dict(ssid='MapPin-DEMO', address='192.168.71.1', channel=6, client_count=1,
+WIFI = dict(ssid='MapinBox-DEMO', address='192.168.71.1', channel=6, client_count=1,
             clients=[dict(index=1,id='12:34:56',rssi=-43)], local_only=True,
             upstream=dict(connected=False,saved_ssid=None,address=None,dns=None),
             operation=None,result=None,networks=[])
@@ -275,6 +275,9 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/current-location.mjs':
             self.send((ROOT/'current-location.mjs').read_bytes(),mime='text/javascript; charset=utf-8')
             return
+        if path=='/ota.mjs':
+            self.send((ROOT/'ota.mjs').read_bytes(),mime='text/javascript; charset=utf-8')
+            return
         if path=='/hotspot.mjs':
             self.send((ROOT/'hotspot.mjs').read_bytes(),mime='text/javascript; charset=utf-8')
             return
@@ -401,5 +404,5 @@ if __name__ == '__main__':
     parser.add_argument('--unpaired',action='store_true')
     args=parser.parse_args()
     if args.unpaired: STATE.update(paired=False, phone=None, mode='unknown')
-    print(f'MapPin-Box 网页预览 http://127.0.0.1:{args.port}/',flush=True)
+    print(f'MapinBox 网页预览 http://127.0.0.1:{args.port}/',flush=True)
     ThreadingHTTPServer(('127.0.0.1',args.port),Handler).serve_forever()

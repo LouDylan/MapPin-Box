@@ -1,3 +1,5 @@
+import { t } from './i18n.mjs';
+
 export class InputError extends Error {
   constructor(message, field) { super(message); this.field = field; }
 }
@@ -8,9 +10,9 @@ export function makePlace(name, latitude, longitude, details = {}) {
     throw new InputError('地点名称最多 64 个字，不能包含换行', 'name');
   const reference = details.source === 'google' && latitude == null && longitude == null;
   if (!reference && (latitude == null || String(latitude).trim() === '' || !Number.isFinite(Number(latitude)) || Math.abs(Number(latitude)) > 90))
-    throw new InputError('请输入 -90 到 90 之间的纬度', 'latitude');
+    throw new InputError(t('invalid_place'), 'latitude');
   if (!reference && (longitude == null || String(longitude).trim() === '' || !Number.isFinite(Number(longitude)) || Math.abs(Number(longitude)) > 180))
-    throw new InputError('请输入 -180 到 180 之间的经度', 'longitude');
+    throw new InputError(t('invalid_place'), 'longitude');
   const place = reference ? { name } : { name, latitude: Number(latitude), longitude: Number(longitude) };
   const address = String(details.address || '').trim(), source = String(details.source || '').trim();
   if (Array.from(address).length > 96 || /[\u0000-\u001f\u007f-\u009f]/u.test(address))
@@ -26,16 +28,6 @@ export function makePlace(name, latitude, longitude, details = {}) {
     place.google_place_id = id; place.query = query;
   }
   return place;
-}
-export function parseCoordinates(text) {
-  const clean = String(text).replace(/(?:纬度|经度|latitude|longitude|lat|lng|lon)\s*[:：=]?/giu, ' ')
-    .replace(/[()（）\[\]]/gu, ' ').trim();
-  const parts = clean.split(/[\s,，;；/]+/u);
-  const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/u;
-  if (parts.length !== 2 || parts.some(part => !decimal.test(part)))
-    throw new InputError('请粘贴一组经纬度，纬度在前，例如 31.2304, 121.4737', 'paste');
-  const place = makePlace('坐标', parts[0], parts[1]);
-  return { latitude: place.latitude, longitude: place.longitude };
 }
 export function numberText(value) {
   const text = Number(value).toFixed(7).replace(/\.?0+$/u, '');

@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
-"""Restore a MapPin-Box device backup to the matching userdata partition over USB."""
+"""Restore a MapinBox device backup to the matching userdata partition over USB."""
 
 import argparse
 import hashlib
 import os
 from pathlib import Path
 import shlex
-import struct
 import subprocess
 import sys
 import tempfile
 
+from tools.firmware_image import app_partition
 from usb_provision import board_port
 
 
-ROOT = Path(__file__).resolve().parent
 MAGIC = b"MAPBKUP1"
 LEGACY_MAGIC = b"I4BKUP01"
 USERDATA_OFFSET = 0x820000
@@ -22,14 +21,11 @@ USERDATA_SIZE = 0x20000
 PARTITION_TABLE_OFFSET = 0x8000
 PARTITION_TABLE_SIZE = 0xC00
 DIGEST_SIZE = 32
-USERDATA_ENTRY = struct.pack(
-    "<HBBII16sI", 0x50AA, 1, 2, USERDATA_OFFSET, USERDATA_SIZE, b"userdata", 0
-)
 
 
 def read_backup(path: Path) -> bytes:
     if path.stat().st_size != len(MAGIC) + USERDATA_SIZE + DIGEST_SIZE:
-        raise ValueError("备份大小不正确，请选择MapPin-Box的完整备份")
+        raise ValueError("备份大小不正确，请选择MapinBox的完整备份")
     file = path.read_bytes()
     payload, digest = file[:-DIGEST_SIZE], file[-DIGEST_SIZE:]
     if not payload.startswith((MAGIC, LEGACY_MAGIC)) or hashlib.sha256(payload).digest() != digest:
@@ -38,29 +34,30 @@ def read_backup(path: Path) -> bytes:
 
 
 def validate_partition_table_bytes(data: bytes) -> None:
-    # ESP-IDF's partition entry identifies the exact unencrypted NVS range.
-    if not any(data[i:i + 32] == USERDATA_ENTRY for i in range(0, len(data), 32)):
-        raise ValueError("此固件的用户数据分区与备份格式不匹配")
+    try:
+        app_partition(data)
+    except ValueError as error:
+        raise ValueError("此固件的用户数据分区与备份格式不匹配") from error
 
 
 def local_partition_table(explicit: Path | None = None) -> Path | None:
-    candidates = [explicit] if explicit is not None else [
-        ROOT / "firmware" / "build-output" / "partition-table.bin",
-        ROOT / "firmware" / "build-output" / "wrover-e" / "partition-table.bin",
-    ]
-    for table in candidates:
-        if table and table.is_file():
-            validate_partition_table_bytes(table.read_bytes())
-            return table
-    if explicit is not None:
+    # A stale local build can use the other supported layout. Read the board by default.
+    if explicit is None:
+        return None
+    if not explicit.is_file():
         raise ValueError(f"未找到指定的分区表文件：{explicit}")
-    return None
+    validate_partition_table_bytes(explicit.read_bytes())
+    return explicit
 
 
 def restore(port: str, userdata: bytes, table: Path | None = None) -> None:
+    if len(userdata) != USERDATA_SIZE:
+        raise ValueError("备份大小不正确")
+    if table is not None:
+        validate_partition_table_bytes(table.read_bytes())
     base = [sys.executable, "-m", "esptool", "--port", port,
             "--baud", "115200", "--before", "default-reset"]
-    with tempfile.TemporaryDirectory(prefix="mappin-restore-") as directory:
+    with tempfile.TemporaryDirectory(prefix="mapinbox-restore-") as directory:
         if table is not None:
             subprocess.run(
                 base + ["--after", "no-reset", "verify-flash", hex(PARTITION_TABLE_OFFSET), str(table)],
@@ -88,14 +85,14 @@ def restore(port: str, userdata: bytes, table: Path | None = None) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="通过 USB 恢复 MapPin-Box 的完整设备备份")
+    parser = argparse.ArgumentParser(description="通过 USB 恢复 MapinBox 的完整设备备份")
     parser.add_argument("backup", type=Path, nargs="?")
     parser.add_argument("--port", help="连接多块板时，明确指定目标串口")
     parser.add_argument("--partition-table", type=Path, help="可选：指定本地 partition-table.bin 进行校验")
     parser.add_argument("--yes", action="store_true", help="确认覆盖目标盒子的用户数据")
     args = parser.parse_args()
     if args.backup is None:
-        path = input("把MapPin-Box的完整备份文件拖到此处，按回车\n").strip()
+        path = input("把MapinBox的完整备份文件拖到此处，按回车\n").strip()
         parts = [path] if Path(path).is_file() else shlex.split(path)
         if len(parts) != 1:
             raise ValueError("请选择一个完整备份文件")

@@ -1,22 +1,29 @@
-//! MapPin-Box firmware for ESP32-S3 N16R8 and Waveshare ESP32-WROVER-E.
+//! MapinBox firmware for ESP32-S3 and Waveshare ESP32-WROVER-E.
 
 mod admin_pages;
 mod app;
-mod backend;
 mod bluetooth;
 mod device_backup;
 mod diagnostics;
-mod iphone;
 mod iphone_session;
+mod location_client;
+mod ota;
+mod pairing_store;
 
 use esp_idf_svc::sys as sdk;
+
+// Bind the standard ESP application descriptor to this Cargo package/version.
+#[allow(unexpected_cfgs)]
+mod app_descriptor {
+    esp_idf_svc::sys::esp_app_desc!(true);
+}
+
+mod access_point;
 mod location_store;
 mod map_settings;
-#[path = "../../vendor/enigma/apps/embedded/platforms/esp-idf/src/persistent_storage.rs"]
 mod persistent_storage;
 mod serial_provision;
 mod status_led;
-mod wifi_access;
 mod wifi_control;
 
 mod portal;
@@ -34,15 +41,15 @@ use esp_idf_svc::{
     mdns::EspMdns,
     nvs::EspDefaultNvsPartition,
 };
+#[cfg(esp32)]
+use mapinbox_model::button::Action;
+use mapinbox_model::{CONTROL_HOST, backup::BackupExport, button::Button, indicator::Pattern};
 use status_led::StatusLed;
 use std::{
     error::Error,
     sync::{Arc, Mutex},
     time::Instant,
 };
-use mappin_box_model::{CONTROL_HOST, backup::BackupExport, button::Button, indicator::Pattern};
-#[cfg(esp32)]
-use mappin_box_model::button::Action;
 
 fn run(led: &mut Option<StatusLed>) -> Result<(), Box<dyn Error>> {
     esp_idf_svc::sys::link_patches();
@@ -68,7 +75,7 @@ fn run(led: &mut Option<StatusLed>) -> Result<(), Box<dyn Error>> {
         peripherals.pins.gpio3,
     );
     *led = StatusLed::new(pixel)
-        .inspect_err(|error| log::warn!("MAPPIN_LED_DISABLED: {error}"))
+        .inspect_err(|error| log::warn!("MAPINBOX_LED_DISABLED: {error}"))
         .ok();
     StatusLed::show(led, Pattern::Starting, None, Instant::now());
     let _eventfs = MountedEventfs::mount(5)?;
@@ -84,23 +91,24 @@ fn run(led: &mut Option<StatusLed>) -> Result<(), Box<dyn Error>> {
     let partition = persistent_storage::take_and_migrate(EspDefaultNvsPartition::take()?)?;
     let app = app::App::start(partition.clone())?;
     serial_provision::start(uart, app.clone())?;
-    let wifi = wifi_access::WifiAccessPoint::start(peripherals.modem, partition)?;
+    let wifi = access_point::WifiAccessPoint::start(peripherals.modem, partition)?;
     let label = wifi.display_label();
     let address = wifi.address();
     let _mdns = EspMdns::take()
         .and_then(|mut mdns| {
             mdns.set_hostname(CONTROL_HOST.trim_end_matches(".local"))?;
-            log::info!("MAPPIN_LOCAL_URL http://{CONTROL_HOST}/");
+            log::info!("MAPINBOX_LOCAL_URL http://{CONTROL_HOST}/");
             Ok(mdns)
         })
-        .inspect_err(|error| log::warn!("MAPPIN_MDNS_UNAVAILABLE: {error}"))
+        .inspect_err(|error| log::warn!("MAPINBOX_MDNS_UNAVAILABLE: {error}"))
         .ok();
     let network = wifi_control::WifiControl::start(wifi, app.clone())?;
     let backup = Arc::new(Mutex::new(BackupExport::default()));
     let _server = portal::start(app.clone(), network.clone(), backup.clone())?;
     #[cfg(esp32)]
     bluetooth::start();
-    log::info!("MAPPIN_BOX_READY: {} | http://{}", label, address);
+    ota::confirm_ready()?;
+    log::info!("MAPINBOX_READY: {} | http://{}", label, address);
     log::info!(
         "BOOT: short press restores real location; hold 3 seconds to replay the last successful location"
     );
@@ -143,7 +151,8 @@ fn run(led: &mut Option<StatusLed>) -> Result<(), Box<dyn Error>> {
             && let Some((pattern, since)) = bluetooth::button_pattern()
                 .map(|pattern| (pattern, None))
                 .or_else(|| {
-                    let connected = network.has_hotspot_client()? || bluetooth::endpoint().is_some();
+                    let connected =
+                        network.has_hotspot_client()? || bluetooth::endpoint().is_some();
                     app.led_pattern(connected, export, now)
                 })
         {
@@ -156,7 +165,8 @@ fn run(led: &mut Option<StatusLed>) -> Result<(), Box<dyn Error>> {
 fn main() {
     let mut led = None;
     if let Err(error) = run(&mut led) {
-        log::error!("MAPPIN_BOX_STARTUP_ERROR: {error}");
+        log::error!("MAPINBOX_STARTUP_ERROR: {error}");
+        ota::rollback_failed_start();
         loop {
             StatusLed::show(&mut led, Pattern::StartupFailed, None, Instant::now());
             FreeRtos::delay_ms(50);

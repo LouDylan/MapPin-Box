@@ -1,6 +1,6 @@
 use crate::{
     app::App,
-    bluetooth, diagnostics,
+    bluetooth, diagnostics, ota,
     wifi_control::{Command, WifiControl},
 };
 use esp_idf_svc::{
@@ -12,6 +12,11 @@ use esp_idf_svc::{
     io::{Read, Write},
     sys,
 };
+use mapinbox_model::{
+    Backup, ControlLink, HotspotChange, MapChange, Place, WifiCredentials,
+    backup::{BackupExport, EXPORT_WINDOW},
+    control_link, control_origin,
+};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
@@ -19,11 +24,6 @@ use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
     sync::{Arc, Mutex},
     time::Instant,
-};
-use mappin_box_model::{
-    Backup, ControlLink, HotspotChange, MapChange, Place, WifiCredentials,
-    backup::{BackupExport, EXPORT_WINDOW},
-    control_link, control_origin,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -198,6 +198,11 @@ pub fn start(
         ..Default::default()
     })?;
     for (path, mime, bytes) in [
+        (
+            "/ota.mjs",
+            "text/javascript; charset=utf-8",
+            include_bytes!("ota.mjs").as_slice(),
+        ),
         (
             "/google-sdk.mjs",
             "text/javascript; charset=utf-8",
@@ -410,11 +415,57 @@ pub fn start(
                 #[cfg(not(esp32))]
                 let bluetooth = Value::Null;
                 Ok(
-                    json!({"device": diagnostics::snapshot(), "app": admin_app.snapshot()?,
+                    json!({"ota": ota::status(), "device": diagnostics::snapshot(), "app": admin_app.snapshot()?,
             "wifi": admin_wifi.snapshot()?, "debug": admin_app.debug_state()?, "link": link, "bluetooth": bluetooth}),
                 )
             })();
             finish(request, result, 200)
+        },
+    )?;
+    server.fn_handler(
+        "/api/ota/check",
+        Method::Post,
+        move |mut request| -> Result<()> {
+            use embedded_svc::http::Headers;
+            let result = (|| {
+                sensitive_client(&mut request)?;
+                if !request
+                    .content_len()
+                    .is_some_and(|n| n <= mapinbox_model::ota::MAX_METADATA as u64)
+                {
+                    return Err("固件清单长度错误".into());
+                }
+                ota::check(read_json(&mut request)?)
+            })();
+            finish(request, result, 200)
+        },
+    )?;
+    let update_app = app.clone();
+    let update_backup = backup.clone();
+    server.fn_handler(
+        "/api/ota/install",
+        Method::Post,
+        move |mut request| -> Result<()> {
+            let result = (|| {
+                sensitive_client(&mut request)?;
+                if update_backup
+                    .lock()
+                    .map_err(|_| "备份功能暂不可用")?
+                    .status(Instant::now())
+                    .is_some()
+                {
+                    return Err("请先完成当前备份".into());
+                }
+                ota::install(&update_app, &mut request)
+            })();
+            if let Err(error) = result {
+                return finish(request, Err(error), 400);
+            }
+            // The boot target has changed. Reboot even if the phone disconnects
+            // before receiving the acknowledgement.
+            let _ = respond(request, 202, json!({"ok": true, "rebooting": true}));
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            unsafe { sys::esp_restart() }
         },
     )?;
     let export_app = app.clone();
@@ -460,7 +511,7 @@ pub fn start(
                                 ("Cache-Control", "no-store"),
                                 (
                                     "Content-Disposition",
-                                    "attachment; filename=mappin-box.mappinbackup",
+                                    "attachment; filename=mapinbox.mapinboxbackup",
                                 ),
                                 ("X-Content-Type-Options", "nosniff"),
                             ],
@@ -573,7 +624,7 @@ pub fn start(
         Method::Get,
         move |mut request| -> Result<()> {
             let result = (|| {
-                client_address(&mut request)?;
+                sensitive_client(&mut request)?;
                 Ok(map_read.map_config()?.public())
             })();
             finish(request, result, 200)
@@ -585,6 +636,7 @@ pub fn start(
         Method::Post,
         move |mut request| -> Result<()> {
             let result = (|| {
+                sensitive_client(&mut request)?;
                 map_write.save_map_config(read_json::<MapChange>(&mut request)?)?;
                 Ok(json!({"ok": true, "message": "地图服务配置已保存"}))
             })();

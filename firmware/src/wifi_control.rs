@@ -1,5 +1,5 @@
-use crate::{app::App, wifi_access::WifiAccessPoint};
-use mappin_box_model::{HotspotChange, WifiCredentials};
+use crate::{access_point::WifiAccessPoint, app::App};
+use mapinbox_model::{HotspotChange, WifiCredentials};
 use serde_json::{Value, json};
 use std::{
     error::Error,
@@ -65,7 +65,7 @@ impl WifiControl {
         let worker_state = state.clone();
         let worker_app = app.clone();
         std::thread::Builder::new()
-            .name("mappin-wifi".into())
+            .name("mapinbox-wifi".into())
             .stack_size(24 * 1024)
             .spawn(move || run(wifi, receiver, worker_state, worker_app))?;
         let control = Self {
@@ -81,11 +81,7 @@ impl WifiControl {
 
     pub fn has_hotspot_client(&self) -> Option<bool> {
         let state = self.state.try_lock().ok()?;
-        Some(
-            state.live["client_count"]
-                .as_i64()
-                .is_some_and(|count| count > 0),
-        )
+        state.live["client_count"].as_u64().map(|count| count > 0)
     }
 
     pub fn snapshot(&self) -> Result<Value> {

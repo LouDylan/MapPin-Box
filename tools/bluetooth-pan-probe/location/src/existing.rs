@@ -2,7 +2,7 @@
 
 use crate::{
     IphoneController, Result, RpPairingFile, SESSION, iphone_session, pairing, sdk,
-    mappin_pan_gateway, mappin_setup_command,
+    mapinbox_pan_gateway, mapinbox_setup_command,
 };
 use std::{
     ffi::{CStr, c_char},
@@ -15,10 +15,10 @@ const MAX_RECORD: usize = 2048;
 pub unsafe extern "C" fn command(line: *const c_char) -> bool {
     let raw = unsafe { CStr::from_ptr(line) }.to_bytes();
     let Some(length) = raw.strip_prefix(b"use-existing ") else {
-        return unsafe { mappin_setup_command(line) };
+        return unsafe { mapinbox_setup_command(line) };
     };
     if let Err(error) = start(length) {
-        log::warn!("MAPPIN_BT_EXISTING_FAILED: {error}");
+        log::warn!("MAPINBOX_BT_EXISTING_FAILED: {error}");
     }
     true
 }
@@ -28,16 +28,16 @@ fn start(length: &[u8]) -> Result<()> {
     if !(1..=MAX_RECORD).contains(&length) {
         return Err("invalid remote record length".into());
     }
-    let gateway = unsafe { mappin_pan_gateway() };
+    let gateway = unsafe { mapinbox_pan_gateway() };
     if gateway == 0 || pairing::busy()? {
         return Err("Bluetooth PAN must be connected and idle".into());
     }
-    log::info!("MAPPIN_BT_EXISTING_INPUT");
+    log::info!("MAPINBOX_BT_EXISTING_INPUT");
     let payload = read_record(length)?;
     let peer = IpAddr::from(gateway.to_ne_bytes());
     iphone_session::spawn_worker(move || match authenticate(&payload, peer) {
-        Ok(()) => log::info!("MAPPIN_BT_EXISTING_READY"),
-        Err(error) => log::warn!("MAPPIN_BT_EXISTING_FAILED: {error}"),
+        Ok(()) => log::info!("MAPINBOX_BT_EXISTING_READY"),
+        Err(error) => log::warn!("MAPINBOX_BT_EXISTING_FAILED: {error}"),
     })
 }
 

@@ -1,1 +1,18 @@
-<section id="system" class="admin-section" aria-labelledby="system-title"><div class="section-heading"><h2 id="system-title">系统信息</h2><span id="dev-version" class="section-meta">—</span></div><dl class="info-grid"><div><dt>芯片</dt><dd id="dev-chip">—</dd></div><div><dt>CPU 配置</dt><dd id="dev-cpu">—</dd></div><div><dt>运行时间</dt><dd id="dev-uptime">—</dd></div><div><dt>启动原因</dt><dd id="dev-reset">—</dd></div><div><dt>ESP-IDF</dt><dd id="dev-sdk">—</dd></div><div><dt>Flash 容量</dt><dd id="dev-flash">—</dd></div><div><dt>内部内存可用</dt><dd id="dev-internal">—</dd></div><div><dt>最低可用内存</dt><dd id="dev-minheap">—</dd></div><div><dt>最大连续内存</dt><dd id="dev-largest">—</dd></div><div><dt>PSRAM 可用 / 总量</dt><dd id="dev-psram">—</dd></div></dl></section>
+<section id="system" class="admin-section" aria-labelledby="system-title"><div class="section-heading"><h2 id="system-title" data-i18n="nav_system">系统信息</h2><span id="dev-version" class="section-meta">—</span></div><dl class="info-grid"><div><dt data-i18n="chip">芯片</dt><dd id="dev-chip">—</dd></div><div><dt data-i18n="cpu">CPU 配置</dt><dd id="dev-cpu">—</dd></div><div><dt data-i18n="uptime">运行时间</dt><dd id="dev-uptime">—</dd></div><div><dt data-i18n="reset">启动原因</dt><dd id="dev-reset">—</dd></div><div><dt>ESP-IDF</dt><dd id="dev-sdk">—</dd></div><div><dt data-i18n="flash">Flash 容量</dt><dd id="dev-flash">—</dd></div><div><dt data-i18n="dram">内部内存可用</dt><dd id="dev-internal">—</dd></div><div><dt data-i18n="minimum">最低可用内存</dt><dd id="dev-minheap">—</dd></div><div><dt data-i18n="largest">最大连续内存</dt><dd id="dev-largest">—</dd></div><div><dt data-i18n="psram">PSRAM 可用 / 总量</dt><dd id="dev-psram">—</dd></div></dl></section>
+<section id="firmware-update" class="admin-section" aria-labelledby="ota-title">
+  <div class="section-heading">
+    <h2 id="ota-title" data-i18n="ota_title">固件更新</h2>
+    <button id="ota-check" class="secondary" type="button" data-i18n="ota_check" disabled>检查更新</button>
+  </div>
+  <p id="ota-message" class="inline-message" role="status"></p>
+  <div class="form-actions">
+    <button id="ota-download" type="button" class="primary" data-i18n="ota_download" hidden>下载到手机</button>
+  </div>
+  <div id="ota-confirm" class="inline-confirm" hidden>
+    <p id="ota-advice"></p>
+    <div class="form-actions">
+      <button id="ota-install" class="primary" type="button" data-i18n="ota_install" disabled>确认安装并重启</button>
+      <button id="ota-cancel" class="muted-button" type="button" data-i18n="ota_cancel">取消</button>
+    </div>
+  </div>
+</section>

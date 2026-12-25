@@ -85,7 +85,7 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
         provision.assert_not_called();prepare.assert_not_called()
 
     async def test_prepare_verifies_same_phone_and_opens_location_service_without_setting_gps(self):
-        lockdown=SimpleNamespace(set_enable_wifi_connections=AsyncMock())
+        lockdown=SimpleNamespace(udid=B,set_enable_wifi_connections=AsyncMock())
         rsd=SimpleNamespace(udid=B)
         remote=SimpleNamespace(connect=AsyncMock(side_effect=setup.RemotePairingCompletedError()),close=AsyncMock())
         gps=SimpleNamespace(set=Mock(side_effect=AssertionError('must not set GPS')),clear=Mock(side_effect=AssertionError('must not clear GPS')))
@@ -120,19 +120,19 @@ class ProvisionProtocolTests(unittest.TestCase):
         with patch.object(transport.serial,'Serial',return_value=manager),patch.object(transport.time,'sleep'), \
              patch.object(transport.time,'monotonic',side_effect=[0,5]):
             with self.assertRaisesRegex(RuntimeError,'v0.14.0'): bridge.provision('fixture-port',b'private-fixture')
-        self.assertEqual([call.args[0] for call in connection.write.call_args_list],[b'MAPPIN-INFO/1\n'])
+        self.assertEqual([call.args[0] for call in connection.write.call_args_list],[b'MAPINBOX-INFO/1\n'])
 
     def test_supported_firmware_receives_a_digest_checked_identity_only_after_its_reply(self):
         import provision_board as bridge
         import usb_provision as transport
         import hashlib
         payload=b'private-fixture';digest=hashlib.sha256(payload).hexdigest()
-        connection=Mock(read=Mock(side_effect=[b'MAPPIN_INFO/1 version=0.14.0 protocol=1\n',f'MAPPIN_PROVISION_OK pairing {digest} saved\n'.encode()]))
+        connection=Mock(read=Mock(side_effect=[b'MAPINBOX_INFO/1 version=0.14.0 protocol=1\n',f'MAPINBOX_PROVISION_OK pairing {digest} saved\n'.encode()]))
         manager=Mock(__enter__=Mock(return_value=connection),__exit__=Mock(return_value=False))
         with patch.object(transport.serial,'Serial',return_value=manager),patch.object(transport.time,'sleep'), \
              contextlib.redirect_stdout(io.StringIO()): bridge.provision('fixture-port',payload)
         writes=[call.args[0] for call in connection.write.call_args_list]
-        self.assertEqual(writes[0],b'MAPPIN-INFO/1\n');self.assertTrue(writes[1].startswith(b'MAPPIN-PROVISION/1 pairing '))
+        self.assertEqual(writes[0],b'MAPINBOX-INFO/1\n');self.assertTrue(writes[1].startswith(b'MAPINBOX-PROVISION/1 pairing '))
         self.assertEqual(writes[2],payload)
 
     def test_startup_network_busy_retries_without_reopening_serial(self):
@@ -142,20 +142,20 @@ class ProvisionProtocolTests(unittest.TestCase):
 
         payload = b'private-fixture'
         digest = hashlib.sha256(payload).hexdigest()
-        busy = f'MAPPIN_PROVISION_ERROR pairing {digest} busy\r\n'.encode()
+        busy = f'MAPINBOX_PROVISION_ERROR pairing {digest} busy\r\n'.encode()
         connection = Mock(read=Mock(side_effect=[
-            b'MAPPIN_INFO/1 version=0.14.0 protocol=1\n',
+            b'MAPINBOX_INFO/1 version=0.14.0 protocol=1\n',
             busy[:28],
             busy[28:],
-            f'MAPPIN_PROVISION_OK pairing {digest} saved\r\n'.encode(),
+            f'MAPINBOX_PROVISION_OK pairing {digest} saved\r\n'.encode(),
         ]))
         manager = Mock(__enter__=Mock(return_value=connection), __exit__=Mock(return_value=False))
         with patch.object(transport.serial, 'Serial', return_value=manager) as serial_port, \
              patch.object(transport.time, 'sleep'), contextlib.redirect_stdout(io.StringIO()):
             bridge.provision('fixture-port', payload)
         serial_port.assert_called_once()
-        header = f'MAPPIN-PROVISION/1 pairing {len(payload)} {digest}\n'.encode()
+        header = f'MAPINBOX-PROVISION/1 pairing {len(payload)} {digest}\n'.encode()
         self.assertEqual([call.args[0] for call in connection.write.call_args_list],
-                         [b'MAPPIN-INFO/1\n', header, payload, header, payload])
+                         [b'MAPINBOX-INFO/1\n', header, payload, header, payload])
 
 if __name__=='__main__': unittest.main()

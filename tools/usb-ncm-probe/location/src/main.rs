@@ -1,19 +1,18 @@
 //! USB-only acceptance test using the box's existing RemotePairing record.
 
 #[allow(dead_code)]
-#[path = "../../../../firmware/src/iphone.rs"]
+#[path = "../../../../firmware/src/pairing_store.rs"]
 mod iphone;
 #[path = "../../../../firmware/src/iphone_session.rs"]
 mod iphone_session;
 
 use esp_idf_svc::sys as sdk;
 #[allow(dead_code)]
-#[path = "../../../../vendor/enigma/apps/embedded/platforms/esp-idf/src/persistent_storage.rs"]
+#[path = "../../../../firmware/src/persistent_storage.rs"]
 mod persistent_storage;
 #[path = "../../../../firmware/src/status_led.rs"]
 mod status_led;
 
-use enigma_embedded_core::Location;
 use esp_idf_svc::{
     hal::peripherals::Peripherals,
     handle::RawHandle,
@@ -22,10 +21,10 @@ use esp_idf_svc::{
         server::{Configuration, EspHttpConnection, EspHttpServer, Request},
     },
     io::{Write, vfs::MountedEventfs},
-    nvs::{EspCustomNvsPartition, EspKeyValueStorage, EspNvs},
+    nvs::{EspCustomNvsPartition, EspNvs},
     sys::{self, EspError},
 };
-use mappin_box_model::indicator::Pattern;
+use mapinbox_model::indicator::Pattern;
 use status_led::StatusLed;
 use std::{
     error::Error,
@@ -39,12 +38,12 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const TEST_WINDOW: Duration = Duration::from_secs(180);
 
 unsafe extern "C" {
-    fn mappin_usb_network_start();
+    fn mapinbox_usb_network_start();
 }
 
 struct Session {
     pairing: iphone::PairingStorage,
-    controller: Option<iphone::IphoneController>,
+    controller: Option<iphone_session::IphoneController>,
     peer: Option<IpAddr>,
     restore_at: Option<Instant>,
 }
@@ -56,12 +55,15 @@ impl Session {
             self.peer = Some(peer);
         }
         if self.controller.is_none() {
-            self.controller = Some(iphone::IphoneController::connect(&self.pairing, peer)?);
+            self.controller = Some(iphone_session::IphoneController::connect(
+                &self.pairing,
+                peer,
+            )?);
         }
         let controller = self.controller.as_mut().expect("controller initialized");
         let result = if set {
             self.restore_at = Some(Instant::now() + TEST_WINDOW);
-            controller.set(&Location::new("上海市中心", "31.2304", "121.4737"))
+            controller.set(31.2304, 121.4737)
         } else {
             controller.restore()
         };
@@ -123,13 +125,13 @@ fn run() -> Result<()> {
     );
     let peripherals = Peripherals::take()?;
     let mut led = StatusLed::new(peripherals.pins.gpio48)
-        .inspect_err(|error| log::warn!("MAPPIN_LED_DISABLED: {error}"))
+        .inspect_err(|error| log::warn!("MAPINBOX_LED_DISABLED: {error}"))
         .ok();
     StatusLed::show(&mut led, Pattern::Starting, None, Instant::now());
     // Fail on an invalid partition before the wrapper can apply its erase-and-retry policy.
     EspError::convert(unsafe { sys::nvs_flash_init_partition(c"userdata".as_ptr()) })?;
     let partition = EspCustomNvsPartition::take("userdata")?;
-    let pairing = EspKeyValueStorage::new(EspNvs::new(partition, "idevice", false)?);
+    let pairing = EspNvs::new(partition, "idevice", false)?;
     if !iphone::has_pairing_record(&pairing)? {
         return Err("现有配对资料不可用".into());
     }
@@ -139,7 +141,7 @@ fn run() -> Result<()> {
         peer: None,
         restore_at: None,
     }));
-    unsafe { mappin_usb_network_start() };
+    unsafe { mapinbox_usb_network_start() };
     let mut server = EspHttpServer::new(&Configuration {
         stack_size: 12 * 1024,
         max_open_sockets: 4,
@@ -162,7 +164,7 @@ fn run() -> Result<()> {
         let session = session.clone();
         server.fn_handler(path, Method::Post, move |mut request| -> Result<()> {
             let result = (|| -> Result<()> {
-                if request.header("X-MapPin-Usb-Test") != Some("1") {
+                if request.header("X-MapinBox-Usb-Test") != Some("1") {
                     return Err("请使用测试页面的按钮".into());
                 }
                 let peer = usb_peer(&mut request)?;
@@ -191,7 +193,7 @@ fn run() -> Result<()> {
     }
     StatusLed::show(&mut led, Pattern::Ready, None, Instant::now());
     log::info!(
-        "MAPPIN_USB_LOCATION_READY http://{}",
+        "MAPINBOX_USB_LOCATION_READY http://{}",
         Ipv4Addr::new(192, 168, 72, 1)
     );
     loop {
@@ -204,6 +206,6 @@ fn run() -> Result<()> {
 
 fn main() {
     if let Err(error) = run() {
-        log::error!("MAPPIN_USB_LOCATION_STARTUP_ERROR: {error}");
+        log::error!("MAPINBOX_USB_LOCATION_STARTUP_ERROR: {error}");
     }
 }

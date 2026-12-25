@@ -8,6 +8,9 @@ on:
       - "firmware/src/**"
       - "firmware/Cargo.toml"
       - "tools/build_pages.py"
+      - "tools/firmware_image.py"
+      - "tools/sign_ota.py"
+      - "firmware/model/ota-public.hex"
       - ".github/workflows/pages.yml"
   release:
     types: [published]
@@ -35,13 +38,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p dist/release-assets
-          if gh release download --repo "${{ github.repository }}" --dir dist/release-assets --pattern "mappin-box-*-merged.bin" --pattern "manifest-*.json" 2>/dev/null; then
+          if gh release download --repo "${{ github.repository }}" --dir dist/release-assets --pattern "mapinbox-*-merged.bin" --pattern "manifest-*.json" --pattern "ota-*.json" 2>/dev/null; then
             echo "Downloaded latest release firmware binaries."
           else
             echo "No published release binaries yet; building site with placeholder flasher state."
           fi
+      - run: python -m pip install "cryptography>=42"
       - name: Build static Web Flasher and Live Demo
         run: python tools/build_pages.py --output dist/pages --firmware-dir dist/release-assets --check
+      - name: List published desktop assistants without copying them to Pages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view --repo "${{ github.repository }}" --json assets --jq '[.assets[].name | select(startswith("mapinbox-pairing-"))]' > dist/assistants.json; then
+            jq --slurpfile names dist/assistants.json '.pairing = $names[0]' dist/pages/release-meta.json > dist/meta.json
+            mv dist/meta.json dist/pages/release-meta.json
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/pages

@@ -3,6 +3,7 @@ import { icons } from './lucide-icons.mjs';
 import { createPlacePicker } from './place-picker.mjs';
 import { api } from './api.mjs';
 import { applyTranslations, onLanguageChange, t, toggleLanguage } from './i18n.mjs';
+import { currentBoxPlace } from './current-location.mjs';
 import { resolvePlace } from './places.mjs';
 
 const $ = id => document.getElementById(id);
@@ -10,7 +11,9 @@ const $ = id => document.getElementById(id);
 let state = null, online = false, loading = true, failures = 0, pollTimer = null, pollPromise = null;
 let postingSet = false, postingRestore = false, editing = null, formPosting = false;
 let snapshotAt = performance.now(), listSignature = '', lastResult = null, toastTimer = null;
-let picker = null, editingPlace = null, savingSelection = false, lastButtonId = null, resolving = false, switchingMap = false;
+let picker = null, editingPlace = null, savingSelection = false, lastButtonId = null, resolving = null, switchingMap = false;
+// "online" tracks the local connection to the board, independent of internet access.
+let offlinePicker = false;
 
 function text(id, value) { if ($(id).textContent !== value) $(id).textContent = value; }
 function element(tag, className, content) {
@@ -29,8 +32,17 @@ function toast(message, error = false) {
   text('toast', message); $('toast').dataset.error = String(error); $('toast').hidden = false;
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, error ? 7000 : 4000);
 }
-function busy() { return resolving || postingSet || !!state?.operation || !!state?.network_busy || !!state?.pairing_busy; }
+function busy() { return !!resolving || postingSet || postingRestore || !!state?.operation || !!state?.network_busy || !!state?.pairing_busy; }
 function ready() { return online && !!state?.paired; }
+function currentLocation() {
+  return postingSet || postingRestore ? null : currentBoxPlace({ ...state, online });
+}
+function cancelResolution() {
+  if (!resolving) return;
+  resolving.abort();
+  resolving = null;
+  queueMicrotask(render);
+}
 
 function schedulePoll() {
   clearTimeout(pollTimer);
@@ -45,6 +57,10 @@ async function refresh(force = false) {
     try {
       const next = await api('/api/status');
       const newBoot = state && next.boot_id !== state.boot_id;
+      // Settings may have changed in another tab or while Safari cached this page.
+      if (state && !switchingMap && (newBoot || next.map_revision !== state.map_revision)) {
+        void picker.reloadService();
+      }
       if (!state || newBoot) { lastResult = next.result?.id ?? null; lastButtonId = next.button?.id ?? null; }
       if (next.button && next.button.id !== lastButtonId) {
         lastButtonId = next.button.id;
@@ -52,7 +68,9 @@ async function refresh(force = false) {
       }
       state = next; online = true; failures = 0; snapshotAt = performance.now();
       if (next.result && next.result.id !== lastResult) {
-        lastResult = next.result.id; toast(next.result.message, !next.result.ok);
+        lastResult = next.result.id;
+        const verify = next.result.ok && !next.preview ? ' ' + t('verify_location') : '';
+        toast(next.result.message + verify, !next.result.ok);
       }
     } catch { online = false; failures += 1; }
     loading = false;
@@ -61,30 +79,31 @@ async function refresh(force = false) {
   try { await pollPromise; } finally { pollPromise = null; schedulePoll(); }
 }
 function render() {
-  text('connection-label', loading ? t('connecting') : online ? t('online') : t('offline'));
+  if (!ready() || state.pairing_busy || state.network_busy || state.operation) cancelResolution();
+  text('connection-label', loading ? t('connecting') : !online ? t('offline') : t(state.preview ? 'demo_connected' : 'online'));
   $('connection').dataset.online = String(online);
-  $('preview-label').hidden = !state?.preview; $('preview-notice').hidden = !state?.preview;
-  $('offline-banner').hidden = loading || (online && state?.paired);
+  $('preview-notice').hidden = !state?.preview;
+  $('offline-banner').hidden = loading || (online && (state?.paired || state?.pairing_busy));
   text('offline-text', online ? t('offline_unpaired') : t('offline_disconnected'));
   text('reconnect', online ? t('pair_iphone') : t('reconnect'));
   const op = online ? state?.operation : null;
   let mode = 'unknown', title = t('status_unknown_title'), label = t('status_unknown_label'), caption = '';
   if (loading) { title = t('connecting_title'); label = t('reading'); caption = ''; }
   else if (!online) { caption = t('status_offline_caption'); }
-  else if (!state.paired) { title = t('status_unpaired_title'); label = t('status_unpaired_label'); caption = ''; }
   else if (state.pairing_busy) { mode = 'working'; title = t('status_pairing_title'); label = t('status_pairing_label'); caption = ''; }
+  else if (!state.paired) { title = t('status_unpaired_title'); label = t('status_unpaired_label'); caption = ''; }
   else if (state.network_busy) { mode = 'working'; title = t('status_network_title'); label = t('status_network_label'); caption = ''; }
   else if (op) { mode = 'working'; title = op.kind === 'restore' ? t('status_restoring_title') : t('status_setting_title', { label: op.label }); label = op.phase === 'queued' ? t('status_queued_label') : t('status_working_label'); caption = state.restore_queued ? t('caption_restore_queued') : state.preview ? t('caption_demo_working') : t('caption_keep_unlocked'); }
   else if (state.mode === 'simulating' && state.location) { mode = 'simulating'; title = state.location.name; label = t('status_applied_label'); caption = state.location.address || ''; }
   else if (state.mode === 'real') { mode = 'real'; title = t('status_real_title'); label = t('status_real_label'); caption = ''; }
   else if (state.result && !state.result.ok) { caption = t('caption_retry_hint'); }
   $('position-card').dataset.mode = mode;
-  $('position-card').hidden = online && !state?.paired;
+  $('position-card').hidden = online && !state?.paired && !state?.pairing_busy;
   text('current-title', title); text('mode-label', label); text('current-caption', caption); $('current-caption').hidden = !caption;
   $('activity').hidden = !op;
   if (op) text('activity-label', op.kind === 'restore' ? t('activity_restore') : t('activity_set'));
   updateElapsed();
-  const failed = online && state?.result && !state.result.ok && !op;
+  const failed = online && state?.result && !state.result.ok && !op && !state.pairing_busy;
   $('error-panel').hidden = !failed;
   if (failed) { text('error-message', state.result.message); text('error-detail', state.result.detail || t('error_detail_fallback')); }
   const restoring = state?.restore_queued || (op && op.kind === 'restore') || postingRestore;
@@ -97,8 +116,8 @@ function render() {
   $('clear-history').disabled = !online;
   $('search-wrap').hidden = (state?.favorites.length || 0) < 5 && !$('search').value;
   renderLists(); renderDialogControls();
-  picker?.update({ online, paired: !!state?.paired, busy: busy(), favorites: state?.favorites || [], operation: op,
-    provider: state?.map_provider, regionalProviders: state?.regional_providers, switchingMap, mode: state?.mode, location: state?.location, restoreQueued: state?.restore_queued, preview: state?.preview, saving: savingSelection });
+  picker?.update({ online, offline: offlinePicker, paired: !!state?.paired, busy: busy(), favorites: state?.favorites || [], operation: op,
+    provider: state?.map_provider, regionalProviders: state?.regional_providers, switchingMap, mode: state?.mode, location: currentLocation(), restoreQueued: state?.restore_queued, preview: state?.preview, saving: savingSelection });
 }
 function updateElapsed() {
   if (!state?.operation || !online) return;
@@ -118,28 +137,38 @@ function renderLists() {
     return;
   }
   const filter = $('search').value.trim().toLocaleLowerCase();
-  const signature = JSON.stringify([state.favorites, state.recent, state.mode, state.location, online, busy(), state.paired, filter]);
+  const current = currentLocation();
+  const signature = JSON.stringify([state.favorites, state.recent, current, online, offlinePicker, busy(), switchingMap, state.paired, filter]);
   if (signature === listSignature) return;
   listSignature = signature;
   const favorites = state.favorites.filter(place => place.name.toLocaleLowerCase().includes(filter));
+  function placeButton(place, css) {
+    const button = element('button', css);
+    const needsInternet = offlinePicker && place.source === 'google';
+    button.type = 'button';
+    button.disabled = needsInternet || (!offlinePicker && (!ready() || busy() || switchingMap));
+    button.setAttribute('aria-label', needsInternet ? place.name + ', ' + t('offline_google') : place.name);
+    button.onclick = () => useSavedPlace(place);
+    const address = needsInternet ? t('offline_google') : place.address || (place.source === 'google' ? t('google_maps') : '');
+    const copy = element('span', 'place-copy');
+    copy.append(element('span', 'place-name', place.name), element('span', 'place-address', address));
+    if (css === 'place-apply') button.append(icon('map-pin', 'place-marker'));
+    button.append(copy);
+    return button;
+  }
   const favoriteNodes = favorites.map(place => {
-    const card = element('div', `place-card${state.mode === 'simulating' && online && samePosition(place, state.location) ? ' active' : ''}`);
-    const button = element('button', 'place-apply'); button.type = 'button'; button.disabled = !ready() || busy();
-    button.setAttribute('aria-label', place.name); button.onclick = () => useSavedPlace(place);
-    const copy = element('span', 'place-copy'); copy.append(element('span', 'place-name', place.name), element('span', 'place-address', place.address || (place.source === 'google' ? t('google_maps') : '')));
-    button.append(icon('map-pin','place-marker'), copy);
-    if (state.mode === 'simulating' && online && samePosition(place, state.location)) button.append(element('span', 'active-tag', t('active_tag')));
+    const active = samePosition(place, current);
+    const card = element('div', `place-card${active ? ' active' : ''}`);
+    const button = placeButton(place, 'place-apply');
+    if (active) button.append(element('span', 'active-tag', t('active_tag')));
     const edit = element('button', 'edit-place'); edit.type = 'button'; edit.setAttribute('aria-label', `${t('edit_favorite')}: ${place.name}`); edit.append(icon('pencil')); edit.onclick = () => openPlace(place, place.id);
     card.append(button, edit); return card;
   });
-  if (!favoriteNodes.length) favoriteNodes.push(filter ? emptyState(t('no_matching_place'), t('try_other_name')) : emptyState(t('no_favorites'), ''));
+  if (!favoriteNodes.length) favoriteNodes.push(filter ? emptyState(t('no_matching_place'), t('try_other_name')) : emptyState(t('no_favorites'), offlinePicker ? t('offline_empty') : ''));
   $('favorites-list').replaceChildren(...favoriteNodes);
   const recentNodes = state.recent.map(place => {
     const row = element('div', 'recent-row');
-    const button = element('button', 'recent-apply'); button.type = 'button'; button.disabled = !ready() || busy();
-    button.setAttribute('aria-label', place.name); button.onclick = () => useSavedPlace(place);
-    const copy = element('span', 'place-copy'); copy.append(element('span', 'place-name', place.name), element('span', 'place-address', place.address || (place.source === 'google' ? t('google_maps') : '')));
-    button.append(copy);
+    const button = placeButton(place, 'recent-apply');
     const saved = state.favorites.some(item => samePosition(item, place));
     const star = element('button', `favorite-star${saved ? ' saved' : ''}`); star.type = 'button'; star.disabled = saved || !online;
     star.setAttribute('aria-label', `${saved ? t('favorited') : t('favorite')}: ${place.name}`); star.append(icon('star')); star.onclick = () => quickSave(place);
@@ -150,7 +179,8 @@ function renderLists() {
 }
 async function gps(kind, place) {
   if (!ready()) { toast(t('toast_connect_first'), true); return false; }
-  if (kind === 'set' && busy()) { toast(t('toast_busy')); return false; }
+  if (kind === 'set' ? busy() || switchingMap : $('restore').disabled) { toast(t('toast_busy')); return false; }
+  cancelResolution();
   if (kind === 'restore') postingRestore = true; else postingSet = true;
   render();
   try {
@@ -162,15 +192,17 @@ async function gps(kind, place) {
 }
 function apply(place) { return gps('set', makePlace(place.name, place.latitude, place.longitude, place)); }
 async function useSavedPlace(place) {
-  if (busy()) return;
-  resolving = true; render();
+  if (offlinePicker) { picker.select(place); return; }
+  if (!ready() || busy() || switchingMap) return;
+  if (place.source !== 'google') { picker.select(place); return; }
+  const active = new AbortController();
+  resolving = active; render();
   try {
-    const resolved = await resolvePlace(place);
-    picker.select(resolved, { scroll: false });
-    resolving = false;
-    await apply(resolved);
-  } catch (error) { toast(error.message, true); }
-  finally { resolving = false; render(); }
+    const resolved = await resolvePlace(place, { signal: active.signal });
+    if (active.signal.aborted) return;
+    picker.select(resolved);
+  } catch (error) { if (!active.signal.aborted) toast(error.message, true); }
+  finally { if (resolving === active) { resolving = null; render(); } }
 }
 async function quickSave(place) {
   if (savingSelection) return;
@@ -230,11 +262,21 @@ async function switchProvider(provider) {
   try {
     await api('/api/maps/config', { provider });
     await refresh(true);
-    await picker.reloadService();
+    void picker.reloadService();
   } catch (error) { toast(error.message, true); }
   finally { switchingMap = false; render(); }
 }
 function openMapSettings() { location.assign('/admin/maps'); }
+function changeOfflinePicker(value) {
+  cancelResolution();
+  offlinePicker = value;
+  if (value) {
+    $('search').value = '';
+    const hasFavorites = state?.favorites.some(place => place.source !== 'google');
+    showLibrary(!hasFavorites && state?.recent.length ? 'recent' : 'favorites');
+  }
+  render();
+}
 function showLibrary(which, focus = false) {
   const favorites = which === 'favorites';
   $('favorites-pane').hidden = !favorites; $('recent-pane').hidden = favorites;
@@ -261,5 +303,6 @@ for (const node of document.querySelectorAll('[data-lucide]')) {
 if ($('lang-toggle')) $('lang-toggle').onclick = () => toggleLanguage();
 onLanguageChange(() => { listSignature = ''; render(); });
 applyTranslations();
-picker = createPlacePicker({ onApply: apply, onSave: quickSave, onConfigureMap: openMapSettings, onSwitchProvider: switchProvider });
+picker = createPlacePicker({ onApply: apply, onSave: quickSave, onConfigureMap: openMapSettings, onIntent: cancelResolution,
+  onSwitchProvider: switchProvider, onOfflineChange: changeOfflinePicker });
 render(); refresh();

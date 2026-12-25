@@ -1,12 +1,15 @@
 import { api } from './api.mjs';
-import { applyTranslations, onLanguageChange, t, toggleLanguage } from './i18n.mjs';
+import { updatePanel } from './ota.mjs';
+import { applyTranslations, getLanguage, onLanguageChange, t, toggleLanguage } from './i18n.mjs';
 import { icons } from './lucide-icons.mjs';
-import { makePlace, parseCoordinates, storedPlace } from './coordinates.mjs';
+import { storedPlace } from './coordinates.mjs';
 import { mapChange, providers, providerNotes } from './map-service.mjs';
 import { hotspotChange } from './hotspot.mjs';
 
 const $ = id => document.getElementById(id);
 const page = document.body.dataset.adminPage;
+const staticDemo = document.documentElement.dataset.staticDemo === 'true';
+const demoGuide = staticDemo && ['maps', 'network', 'help'].includes(page);
 const text = (id, value) => { $(id).textContent = value ?? '—'; };
 const node = (tag, content, css = '') => { const value = document.createElement(tag); value.className = css; if (content !== undefined) value.textContent = content; return value; };
 const bytes = value => Number.isFinite(value) ? (value >= 1048576 ? (value / 1048576).toFixed(1) + ' MB' : (value / 1024).toFixed(1) + ' KB') : '—';
@@ -18,7 +21,7 @@ let networksSignature = '', eventsSignature = '', bluetoothSignature = '', confi
 let helpInitialized = false, scannedBluetooth = false;
 const mapRegions = ['domestic', 'global'];
 const mapElement = (region, name) => $(`map-${region}-${name}`);
-const hotspotStorageSlot = 'mappin.hotspot.pending.v1';
+const hotspotStorageSlot = 'mapinbox.hotspot.pending.v1';
 let pendingHotspot = null;
 try { pendingHotspot = JSON.parse(sessionStorage.getItem(hotspotStorageSlot)); } catch {}
 if (typeof pendingHotspot?.ssid !== 'string' || !Number.isInteger(pendingHotspot?.jobId)) pendingHotspot = null;
@@ -36,13 +39,15 @@ function message(id, value, error = false) {
   text(id, value); $(id).hidden = false;
   $(id).dataset.error = String(error); $(id).dataset.success = String(!error);
 }
+const updates = page === 'system' ? updatePanel({ $, demo: staticDemo, redraw: render, refresh }) : null;
 function schedule() {
   clearTimeout(timer);
-  const busy = data?.wifi.operation || data?.app.operation || data?.app.pairing_busy ||
+  const busy = updates?.restarting || data?.wifi.operation || data?.app.operation || data?.app.pairing_busy ||
     (page === 'help' && ['scanning', 'connecting', 'confirming', 'button_pairing'].includes(data?.bluetooth?.state));
   if (!document.hidden) timer = setTimeout(() => refresh(), online && busy ? 1000 : online ? 5000 : 3000);
 }
 async function refresh(force = false) {
+  if (updates?.sending) return;
   if (inflight) { await inflight; return force ? refresh() : undefined; }
   clearTimeout(timer);
   inflight = (async () => {
@@ -69,30 +74,32 @@ async function refresh(force = false) {
   try { await inflight; } finally { inflight = null; schedule(); }
 }
 function render() {
-  text('admin-connection-label', loading ? t('connecting') : online ? t('online') : t('offline'));
+  text('admin-connection-label', loading ? t('connecting') : online ? t(staticDemo ? 'demo_connected' : 'online') : t('offline'));
   $('admin-connection').dataset.online = String(online); $('admin-offline').hidden = online || loading;
   if (!online && pendingHotspot) text('admin-offline', `请在手机 Wi-Fi 设置中重新加入“${pendingHotspot.ssid}”，页面会自动检测连接。`);
-  $('admin-preview-label').hidden = !data?.app.preview; $('admin-preview-notice').hidden = !data?.app.preview;
+  $('admin-preview-label').hidden = staticDemo || !data?.app.preview; $('admin-preview-notice').hidden = !data?.app.preview;
   $('export-diagnostics').disabled = !data;
   if (!data) {
     for (const control of document.querySelectorAll('main button, main select, #admin-restore')) control.disabled = true;
-    if (page === 'network' && pendingHotspot) renderHotspotReconnect();
+    if (!staticDemo && page === 'network' && pendingHotspot) renderHotspotReconnect();
     return;
   }
   for (const control of document.querySelectorAll('main button, main select')) control.disabled = posting;
   const { app, wifi } = data;
   const networkBusy = !!wifi.operation || app.network_busy || app.pairing_busy;
   const restoring = !!app.restore_queued || app.operation?.kind === 'restore';
-  $('admin-restore').disabled = !online || posting || !app.paired || networkBusy || restoring;
+  $('admin-restore').disabled = updates?.sending || updates?.restarting || !online || posting || !app.paired || networkBusy || restoring;
   text('admin-restore-label', app.restore_queued ? t('restore_queued') : restoring ? t('restoring') : t('restore_real'));
+  if (demoGuide) return;
   ({ system: renderSystem, network: renderNetwork, maps: renderMaps,
     help: renderHelp, location: renderLocation }[page])?.();
 }
 function renderSystem() {
+  updates.render(data, online, posting);
   const { device: d, app } = data;
-  text('dev-version', '固件 v' + app.version);
-  text('dev-chip', `${d.chip} / ${d.cores} 核`); text('dev-cpu', d.configured_cpu_mhz + ' MHz');
-  text('dev-uptime', uptime(app.uptime)); text('dev-reset', d.reset_reason); text('dev-sdk', d.idf_version);
+  text('dev-version', 'v' + app.version);
+  text('dev-chip', `${d.chip} / ${d.cores} ${getLanguage() === 'en' ? 'cores' : '核'}`); text('dev-cpu', d.configured_cpu_mhz + ' MHz');
+  text('dev-uptime', getLanguage() === 'en' ? t('elapsed_sec', { n: app.uptime }) : uptime(app.uptime)); text('dev-reset', d.reset_reason); text('dev-sdk', d.idf_version);
   text('dev-flash', bytes(d.flash_bytes)); text('dev-internal', bytes(d.internal_free));
   text('dev-minheap', bytes(d.internal_min_free)); text('dev-largest', bytes(d.internal_largest_block));
   text('dev-psram', bytes(d.psram_free) + ' / ' + bytes(d.psram_bytes));
@@ -231,17 +238,16 @@ function renderBluetooth() {
 }
 function renderLocation() {
   const { app, debug, wifi } = data;
-  const mode = app.operation ? '执行中' : ({ real: '真实定位', simulating: '模拟定位', unknown: '状态待确认' }[app.mode] || '状态待确认');
+  const mode = app.operation ? t('status_working_label') : t(({ real: 'status_real_title', simulating: 'status_applied_label' })[app.mode] || 'status_unknown_label');
   text('configured-phone', app.phone?.name || (app.paired ? '已有配对资料' : '尚未接入'));
-  text('location-mode', mode); text('pairing-status', app.paired ? '已配置' : '未配置');
+  text('location-mode', mode); text('pairing-status', app.paired ? t('paired') : t('status_unpaired_label'));
   text('phone-address', debug.phone_ip || '尚未记录');
-  text('last-location', app.last_location?.name || '暂无记录'); text('last-button', app.button?.message || '暂无操作');
-  if (app.operation) message('location-progress', (app.operation.kind === 'restore' ? '正在恢复真实定位' : '正在定位到“' + app.operation.label + '”') + `，已等待 ${Math.floor(app.operation.elapsed_ms / 1000)} 秒`);
+  text('last-location', app.last_location?.name || t('no_recent')); text('last-button', app.button?.message || t('no_recent'));
+  if (app.operation) message('location-progress', t(app.operation.kind === 'restore' ? 'status_restoring_title' : 'status_setting_title', { label: app.operation.label }) + ' · ' + t('elapsed_sec', { n: Math.floor(app.operation.elapsed_ms / 1000) }));
   else if (app.result) message('location-progress', app.result.message, !app.result.ok);
-  else text('location-progress', '等待操作。');
+  else text('location-progress', app.location?.name || t('status_unknown_label'));
   const disabled = !online || posting || !app.paired || !!app.operation || !!wifi.operation || app.network_busy || app.pairing_busy;
   $('replay-location').disabled = disabled || !app.last_location;
-  $('manual-apply').disabled = disabled; $('manual-save').disabled = !online || posting;
   renderEvents();
 }
 function renderEvents() {
@@ -253,7 +259,7 @@ function renderEvents() {
     const row = node('li'); row.dataset.level = event.level;
     row.append(node('time', `${Math.floor(event.uptime / 60)}:${String(event.uptime % 60).padStart(2, '0')}`), node('span', event.message)); return row;
   });
-  $('event-list').replaceChildren(...(rows.length ? rows : [node('li', '暂无记录。', 'empty-event')]));
+  $('event-list').replaceChildren(...(rows.length ? rows : [node('li', t('no_recent'), 'empty-event')]));
 }
 async function post(path, value = {}, target = null) {
   if (posting) return false;
@@ -321,15 +327,32 @@ function renderMapFields(region) {
   const provider = mapElement(region, 'provider').value, info = providers[provider];
   const configured = !!data?.app.configured_providers?.[provider];
   mapElement(region, 'credentials').hidden = provider === 'osm'; mapElement(region, 'security-field').hidden = provider !== 'amap';
-  mapElement(region, 'help').textContent = providerNotes[provider];
+  const system = provider === 'amap' && data?.app.amap_mode === 'system';
+  const personal = provider === 'amap' && data?.app.amap_mode === 'personal';
+  if (region === 'domestic') {
+    $('map-use-system').hidden = !(personal && data.app.system_amap_available);
+    $('map-use-system').disabled = !online || posting;
+  }
+  mapElement(region, 'help').textContent = system
+    ? '无需填写。地图初始化和搜索经系统服务转发。服务不可用时可切换到开源地图，也可填写个人凭证。'
+    : providerNotes[provider];
   mapElement(region, 'key-label').textContent = info.keyLabel || 'API Key';
-  mapElement(region, 'state').textContent = configured ? '已配置' : '待配置';
-  mapElement(region, 'key').placeholder = configured ? '已保存，留空沿用' : '粘贴 Key';
-  mapElement(region, 'security-code').placeholder = configured ? '已保存，留空沿用' : '粘贴同组安全密钥';
+  mapElement(region, 'state').textContent = system ? '系统高德' : personal ? '个人高德' : configured ? '已配置' : '待配置';
+  const placeholder = system ? '选填，留空使用系统高德' : configured ? '已保存，留空沿用' : '';
+  mapElement(region, 'key').placeholder = placeholder || '粘贴 Key';
+  mapElement(region, 'security-code').placeholder = placeholder || '粘贴同组安全密钥';
   mapElement(region, 'console').hidden = !info.console;
   if (info.console) mapElement(region, 'console').href = info.console;
 }
 function setupMaps() {
+  $('map-use-system').onclick = async () => {
+    if (!confirm('清除盒子保存的个人高德 Key 和安全密钥，改用系统高德？')) return;
+    if (await post('/api/maps/config', { provider: 'amap', region: 'domestic', use_system_amap: true }, 'map-domestic-message')) {
+      mapElement('domestic', 'key').value = '';
+      mapElement('domestic', 'security-code').value = '';
+      message('map-domestic-message', '已改用系统高德。请刷新已打开的地图页面。');
+    }
+  };
   for (const region of mapRegions) {
     mapElement(region, 'provider').onchange = () => {
       mapElement(region, 'key').value = ''; mapElement(region, 'security-code').value = '';
@@ -351,7 +374,7 @@ function setupMaps() {
 }
 function setupFavoriteBackup() {
   $('export-favorites').onclick = () => {
-    download({ version: 2, favorites: data.app.favorites.map(storedPlace) }, `MapPin-Box收藏-${dateName()}.json`);
+    download({ version: 2, favorites: data.app.favorites.map(storedPlace) }, `MapinBox收藏-${dateName()}.json`);
     message('backup-message', '收藏已导出。');
   };
   $('import-favorites').onclick = () => $('import-file').click();
@@ -366,7 +389,7 @@ function setupFavoriteBackup() {
 
 async function exportDeviceBackup() {
   if (deviceBackup) {
-    download(deviceBackup, `MapPin-Box完整备份-${dateName()}.mappinbackup`);
+    download(deviceBackup, `MapinBox完整备份-${dateName()}.mapinboxbackup`);
     deviceBackup = null;
     message('device-backup-message', '备份文件已提交下载。');
     renderDeviceBackup();
@@ -395,20 +418,9 @@ async function exportDeviceBackup() {
     renderDeviceBackup();
   }
 }
-function manualPlace() {
-  const point = parseCoordinates($('manual-coordinates').value);
-  return makePlace($('manual-name').value.trim() || '临时地点', point.latitude, point.longitude, { source: 'manual' });
-}
 function setupLocation() {
   $('clear-events').onclick = () => post('/api/events/clear');
   $('replay-location').onclick = () => post('/api/replay');
-  $('manual-form').onsubmit = async event => {
-    event.preventDefault();
-    try { await post('/api/set', manualPlace(), 'manual-message'); } catch (error) { message('manual-message', error.message, true); }
-  };
-  $('manual-save').onclick = async () => {
-    try { if (await post('/api/favorites', manualPlace(), 'manual-message')) message('manual-message', '收藏已保存。'); } catch (error) { message('manual-message', error.message, true); }
-  };
 }
 $('refresh-admin').onclick = () => refresh(true);
 $('admin-restore').onclick = () => post('/api/restore');
@@ -417,20 +429,36 @@ $('export-diagnostics').onclick = () => {
   download({ version: 1, captured_at: new Date().toISOString(), preview: !!app.preview, online,
     device, app: { version: app.version, uptime: app.uptime, mode: app.mode, paired: app.paired, maps_configured: app.maps_configured, map_provider: app.map_provider, operation: app.operation, restore_queued: app.restore_queued, network_busy: app.network_busy, button: app.button, result: app.result, favorites_count: app.favorites.length, recent_count: app.recent.length },
     wifi: { ssid: wifi.ssid, address: wifi.address, channel: wifi.channel, client_count: wifi.client_count, local_only: wifi.local_only, upstream: wifi.upstream }, events: debug.events
-  }, `MapPin-Box诊断-${dateName()}.json`);
+  }, `MapinBox诊断-${dateName()}.json`);
   toast('诊断已导出，不含配对资料、地图凭证或 Wi-Fi 密码。');
 };
-({ network: setupNetwork, maps: setupMaps, location: setupLocation }[page])?.();
-if (page === 'help') {
+if (staticDemo) $('export-diagnostics').hidden = true;
+if (demoGuide) {
+  const section = node('section', undefined, 'admin-section');
+  const heading = node('h2'), hint = node('p');
+  heading.dataset.i18n = 'nav_' + page;
+  hint.dataset.i18n = 'demo_' + page;
+  section.append(heading, hint);
+  if (page === 'help') {
+    $('device-backup').remove();
+    $('iphone').replaceChildren(hint);
+  } else {
+    document.querySelector('.admin-content').replaceChildren(section);
+  }
+} else ({ network: setupNetwork, maps: setupMaps, location: setupLocation }[page])?.();
+if (!staticDemo && page === 'help') {
   $('export-device-backup').onclick = exportDeviceBackup;
   $('bt-scan').onclick = () => { scannedBluetooth = true; return post('/api/bluetooth', { action: 'scan' }); };
   $('bt-confirm-code').onclick = () => post('/api/bluetooth', { action: 'confirm', code: Number(data.bluetooth.code) });
   $('developer-pair').onclick = () => post('/api/bluetooth/pairing');
 }
 for (const icon of document.querySelectorAll('[data-lucide]')) if (icons[icon.dataset.lucide]) icon.innerHTML = icons[icon.dataset.lucide];
-$('admin-page-select').value = location.pathname;
+const pagePath = path => path.replace(/\/index\.html$/, '/');
+for (const option of $('admin-page-select').options) {
+  option.selected = pagePath(new URL(option.value, location.href).pathname) === pagePath(location.pathname);
+}
 $('admin-page-select').onchange = event => location.assign(event.target.value);
-for (const link of document.querySelectorAll('.admin-nav a')) if (link.pathname === location.pathname) link.setAttribute('aria-current', 'page');
+for (const link of document.querySelectorAll('.admin-nav a')) if (pagePath(link.pathname) === pagePath(location.pathname)) link.setAttribute('aria-current', 'page');
 document.addEventListener('visibilitychange', () => { clearTimeout(timer); if (!document.hidden) refresh(true); });
 window.addEventListener('online', () => refresh(true));
 if ($('lang-toggle')) $('lang-toggle').onclick = () => toggleLanguage();

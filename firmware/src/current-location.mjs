@@ -1,11 +1,25 @@
-// A destination is a user choice. A current position must come from a live,
-// successful device state; history and an in-flight request are not evidence.
+import { makePlace } from './coordinates.mjs';
+
+// A confirmed Google place survives as a reference, without a drawable point.
+export function currentBoxPlace(state) {
+  if (!state?.online || !state.paired || state.operation || state.restore_queued ||
+      state.pairing_busy || state.network_busy || state.mode !== 'simulating') return null;
+  const place = state.location;
+  if (place?.source === 'google') {
+    try { makePlace(place.name, place.latitude, place.longitude, place); }
+    catch { return null; }
+  } else if (!validPoint(place)) return null;
+  return place;
+}
+
+function validPoint(place) {
+  return Number.isFinite(place?.latitude) && Math.abs(place.latitude) <= 90 &&
+    Number.isFinite(place.longitude) && Math.abs(place.longitude) <= 180;
+}
+
 export function currentBoxPosition(state) {
-  if (!state?.online || !state.paired || state.operation || state.mode !== 'simulating') return null;
-  const { latitude, longitude } = state.location || {};
-  if (typeof latitude !== 'number' || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
-      typeof longitude !== 'number' || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) return null;
-  return { latitude, longitude };
+  const place = currentBoxPlace(state);
+  return validPoint(place) ? { latitude: place.latitude, longitude: place.longitude } : null;
 }
 
 export function positionKey(point) {

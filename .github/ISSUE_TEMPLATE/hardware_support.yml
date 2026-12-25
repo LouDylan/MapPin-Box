@@ -14,7 +14,7 @@ body:
     id: specs
     attributes:
       label: Chip, Flash & PSRAM Specs
-      description: MapPin-Box currently requires 16 MB Flash and 8 MB PSRAM.
+      description: MapinBox currently requires 16 MB Flash and 8 MB PSRAM.
       placeholder: "e.g., ESP32-S3, 16MB QIO Flash, 8MB OPI PSRAM"
     validations:
       required: true

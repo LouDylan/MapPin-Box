@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MapPin-Box</title>
+<title>MapinBox</title>
 <style>
   :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
   body { max-width: 28rem; margin: 2rem auto; padding: 0 1.25rem; }
@@ -13,7 +13,7 @@
   button { margin: .25rem .5rem .25rem 0; }
   output { overflow-wrap: anywhere; white-space: pre-line; }
 </style>
-<h1>MapPin-Box</h1>
+<h1>MapinBox</h1>
 <section id="setup" hidden>
   <form id="network" autocomplete="off">
     <label>平时使用的 2.4 GHz Wi-Fi 名称<input id="ssid" required spellcheck="false" autocapitalize="none"></label>
@@ -40,7 +40,7 @@
   const networkStatus = document.querySelector('#network-status');
   const output = document.querySelector('#location-status');
   const buttons = document.querySelectorAll('button[data-path]');
-  const headers = {'X-MapPin-Bt-Test': '1'};
+  const headers = {'X-MapinBox-Bt-Test': '1'};
   const netText = {
     idle: '', joining: '盒子正在连接 Wi-Fi…', connected: '盒子已加入 Wi-Fi。',
     failed: '未能加入。请检查网络名称、密码和 2.4 GHz 支持。'

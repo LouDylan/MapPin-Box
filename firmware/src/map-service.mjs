@@ -1,8 +1,12 @@
 import { loadGoogleSdk, observeGoogleAuthFailure } from './google-sdk.mjs';
+import { t } from './i18n.mjs';
 
 export class MapServiceError extends Error {
-  constructor(message, action = 'retry') { super(message); this.action = action; }
+  constructor(message, action = 'retry', messageKey = null) {
+    super(message); this.action = action; this.messageKey = messageKey;
+  }
 }
+const systemError = key => new MapServiceError(t(key), 'openMap', key);
 export const providers = Object.freeze({
   amap: { label: '高德地图', credit: '地点与地图 © 高德地图', console: 'https://console.amap.com/', keyLabel: 'Web端（JS API）Key', help: '平台选择 Web端（JS API），填写 Key 和对应的安全密钥。' },
   osm: { label: '开源地图', credit: '底图 OpenFreeMap / OpenMapTiles / OpenStreetMap · 搜索 Photon / Wikidata', help: 'OpenFreeMap 全球底图与 Photon 搜索，无需密钥。中文地标由 Wikidata 补充。' },
@@ -72,9 +76,10 @@ export function bounded(promise, milliseconds = 15000) {
     timer = setTimeout(() => reject(new MapServiceError('地图服务响应超时，请重试。')), milliseconds);
   })]).finally(() => clearTimeout(timer));
 }
-let configPromise = null, apiPromise = null;
+const officialOrigins = ['https://mapinbox.zapbird.com', 'https://mapinbox.zapbird.workers.dev'];
+let configPromise = null, apiPromise = null, amapBound = null, amapPending = null, generation = 0;
 observeGoogleAuthFailure(() => { apiPromise = null; });
-export function resetMapService() { configPromise = null; apiPromise = null; }
+export function resetMapService() { generation++; configPromise = null; apiPromise = null; }
 export function readMapConfig() {
   if (!configPromise) { const pending = (async () => {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 6000);
@@ -83,7 +88,18 @@ export function readMapConfig() {
       if (!response.ok) throw new Error();
       const value = await response.json(), provider = value.provider || 'amap';
       if (!providers[provider]) throw new Error();
-      if (provider === 'amap') validateMapConfig(value);
+      if (provider === 'amap') {
+        if (value.key || value.security_code || !value.amap_origin) {
+          // Personal keys always stay on the direct SDK path.
+          return { provider, ...validateMapConfig(value) };
+        }
+        try {
+          const url = new URL(value.amap_origin);
+          if (url.protocol !== 'https:' || url.port || url.origin !== value.amap_origin.toLowerCase()) throw new Error();
+          // Only an exact configured origin opts in to official failover.
+          return { provider, amap_origin: value.amap_origin };
+        } catch { throw systemError('amap_auth_config'); }
+      }
       else if (provider !== 'osm' && !valid(value.key || '')) throw new MapServiceError('请配置' + providers[provider].label, 'configure');
       return { ...value, provider };
     } catch (error) {
@@ -107,12 +123,88 @@ function script(url, ready) {
     poll = setInterval(check, 80); document.head.append(node);
   });
 }
-async function apiFor(config) {
-  if (config.provider === 'amap') {
-    const loader = await script('https://webapi.amap.com/loader.js', () => window.AMapLoader);
-    window._AMapSecurityConfig = { securityJsCode: config.security_code };
-    return bounded(loader.load({ key: config.key, version: '2.0', plugins: ['AMap.PlaceSearch'] }));
+async function requestSystemKey(origin) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(systemError('amap_auth_timeout'));
+      controller.abort();
+    }, 6000);
+  });
+  try {
+    const response = await Promise.race([timeout, fetch(origin + '/config', {
+      cache: 'no-store', credentials: 'omit', redirect: 'error', signal: controller.signal,
+    })]);
+    if (response.status === 429) throw systemError('amap_auth_limit');
+    if (!response.ok) throw systemError(response.status >= 500 ? 'amap_auth_unavailable' : 'amap_auth_config');
+    const key = (await Promise.race([timeout, response.json()]))?.key;
+    if (typeof key !== 'string' || !valid(key)) throw systemError('amap_auth_config');
+    return { key, origin };
+  } catch (error) {
+    if (controller.signal.aborted) throw systemError('amap_auth_timeout');
+    if (error instanceof MapServiceError) throw error;
+    throw systemError(error instanceof SyntaxError ? 'amap_auth_config' : 'amap_auth_network');
+  } finally { clearTimeout(timer); }
+}
+
+async function systemKey(origin, attempt) {
+  const [primary, backup] = officialOrigins;
+  const preferred = (amapBound || amapPending)?.origin;
+  const [first, second] = officialOrigins.includes(origin)
+    ? (preferred === backup ? [backup, primary] : officialOrigins)
+    : [origin.toLowerCase(), origin.toLowerCase()];
+  try { return await requestSystemKey(first); }
+  catch (error) {
+    if (attempt !== generation || !['amap_auth_timeout', 'amap_auth_network'].includes(error.messageKey)) throw error;
+    return requestSystemKey(second);
   }
+}
+
+async function loadAmap(config, attempt) {
+  const system = !!config.amap_origin;
+  const { key, origin } = system ? await systemKey(config.amap_origin, attempt) : config;
+  const security = system ? { serviceHost: origin + '/_AMapService' } : { securityJsCode: config.security_code };
+  const identity = JSON.stringify([key, security]);
+  const currentIdentity = (amapBound || amapPending)?.identity;
+  if (attempt !== generation || (currentIdentity && currentIdentity !== identity))
+    throw new MapServiceError(t('amap_config_changed'), 'reload', 'amap_config_changed');
+  if (system) config.amap_origin = origin;
+  window._AMapSecurityConfig = security;
+  let loader;
+  try {
+    loader = await script('https://webapi.amap.com/loader.js', () => window.AMapLoader);
+    if (typeof loader.load !== 'function') throw new Error();
+  } catch (error) {
+    throw system ? systemError('amap_loader_failed') : error;
+  }
+  if (attempt !== generation) throw new DOMException('Map cancelled', 'AbortError');
+  // Switching views invalidates the UI generation, not the loader's global cache.
+  const request = { identity, origin, loader };
+  amapPending = request;
+  let api;
+  try {
+    api = await bounded(loader.load({ key, version: '2.0', plugins: ['AMap.PlaceSearch'] }));
+    if (system && (typeof api?.Map !== 'function' || typeof api?.PlaceSearch !== 'function')) throw new Error();
+    if (amapPending?.loader === loader && amapPending.identity === identity && window.AMapLoader === loader)
+      amapBound = { identity, origin };
+    return api;
+  } catch (error) {
+    const plugin = typeof (api || window.AMap)?.Map === 'function'
+      || /PlaceSearch|plugin|插件/i.test(String(error?.message || error));
+    if (!amapBound && amapPending === request && window.AMapLoader === loader) {
+      // Only the latest attempt can discard a failed, never-bound singleton.
+      try { loader.reset?.(); } catch {}
+    }
+    if (!system) throw error;
+    throw systemError(plugin ? 'amap_plugin_failed' : 'amap_sdk_failed');
+  } finally {
+    if (amapPending === request) amapPending = null;
+  }
+}
+
+async function apiFor(config, attempt) {
+  if (config.provider === 'amap') return loadAmap(config, attempt);
   if (config.provider === 'osm') {
     if (!document.querySelector('link[data-open-map]')) {
       const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/assets/maplibre-gl.css'; css.dataset.openMap = ''; document.head.append(css);
@@ -128,9 +220,13 @@ async function apiFor(config) {
 }
 export function loadMapService() {
   if (!apiPromise) { const pending = (async () => {
-    const config = await readMapConfig();
-    try { return { provider: config.provider, api: await apiFor(config), config }; }
-    catch (error) { throw mapServiceError(error, config.provider); }
+    // The resolved service can differ from the board's cached preference.
+    const attempt = generation, config = { ...await readMapConfig() };
+    if (attempt !== generation) throw new DOMException('Map cancelled', 'AbortError');
+    try { return { provider: config.provider, api: await apiFor(config, attempt), config }; }
+    catch (error) {
+      throw mapServiceError(error, config.provider);
+    }
   })().catch(error => { if (apiPromise === pending) apiPromise = null; throw error; });
   apiPromise = pending; }
   return apiPromise;

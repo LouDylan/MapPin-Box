@@ -1,1 +1,1 @@
-idf_component_register(SRCS "main.c" PRIV_REQUIRES mappin_pan)
+idf_component_register(SRCS "main.c" PRIV_REQUIRES mapinbox_pan)

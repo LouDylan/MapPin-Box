@@ -1,8 +1,8 @@
 use crate::{
-    backend::EspIdfBackend, iphone, location_store::LocationStore, map_settings::MapSettings,
-    persistent_storage::PersistentNvsPartition,
+    location_client::EspIdfBackend, location_store::LocationStore, map_settings::MapSettings,
+    pairing_store, persistent_storage::PersistentNvsPartition,
 };
-use mappin_box_model::{
+use mapinbox_model::{
     Backup, MAX_FAVORITES, MAX_NAME, MAX_RECENT, MapChange, MapConfig, MapCredentials, Place,
     ReplayCache,
     backup::ExportStatus,
@@ -80,7 +80,7 @@ struct State {
     next_id: u32,
     mode: Mode,
     location: Option<Place>,
-    phone: Option<iphone::PhoneInfo>,
+    phone: Option<pairing_store::PhoneInfo>,
     replay_cache: ReplayCache,
     operation: Option<Operation>,
     queued_restore: Option<Operation>,
@@ -149,7 +149,7 @@ struct Job {
 pub struct App {
     state: Arc<Mutex<State>>,
     data: Arc<Mutex<LocationStore>>,
-    pairing: Mutex<iphone::PairingStorage>,
+    pairing: Mutex<pairing_store::PairingStorage>,
     maps: Mutex<MapSettings>,
     paired: AtomicBool,
     commands: SyncSender<Job>,
@@ -160,10 +160,10 @@ pub struct App {
 impl App {
     pub fn start(partition: PersistentNvsPartition) -> Result<Arc<Self>> {
         let backend = EspIdfBackend::new(partition.clone())?;
-        let pairing = iphone::pairing_storage(partition.clone())?;
-        let (paired, phone) = iphone::SavedPairing::inspect(&pairing)?;
+        let pairing = pairing_store::pairing_storage(partition.clone())?;
+        let (paired, phone) = pairing_store::SavedPairing::inspect(&pairing)?;
         log::info!(
-            "MAPPIN_DEVELOPER_PAIRING {}",
+            "MAPINBOX_DEVELOPER_PAIRING {}",
             if paired { "saved" } else { "not configured" }
         );
         let maps = Mutex::new(MapSettings::new(partition.clone())?);
@@ -176,7 +176,7 @@ impl App {
         let worker_state = state.clone();
         let worker_data = data.clone();
         std::thread::Builder::new()
-            .name("mappin-actions".into())
+            .name("mapinbox-actions".into())
             .stack_size(16 * 1024)
             .spawn(move || run_worker(backend, receiver, worker_state, worker_data))?;
         Ok(Arc::new(Self {
@@ -191,8 +191,12 @@ impl App {
         }))
     }
 
-    fn is_paired(&self) -> bool {
+    pub(crate) fn is_paired(&self) -> bool {
         self.paired.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn boot_id(&self) -> u32 {
+        self.boot_id
     }
 
     pub fn led_pattern(
@@ -227,7 +231,8 @@ impl App {
         let data = self.data.lock().map_err(|_| "地点暂不可用")?;
         Ok(
             json!({"version": env!("CARGO_PKG_VERSION"), "boot_id": self.boot_id, "revision": state.revision,
-            "paired": paired, "phone": state.phone, "maps_configured": maps_configured, "map_provider": maps.provider, "configured_providers": maps.available(), "regional_providers": maps.regional_providers(), "uptime": self.started.elapsed().as_secs(), "mode": state.mode,
+            "paired": paired, "phone": state.phone, "maps_configured": maps_configured, "map_provider": maps.provider, "configured_providers": maps.available(),
+            "map_revision": maps.revision, "amap_mode": maps.amap_mode(), "system_amap_available": maps.amap_origin.is_some(), "regional_providers": maps.regional_providers(), "uptime": self.started.elapsed().as_secs(), "mode": state.mode,
             "location": state.location, "operation": state.operation.as_ref().map(Operation::json),
             "restore_queued": state.queued_restore.is_some(), "result": state.result,
             "network_busy": state.network_busy, "pairing_busy": state.pairing_busy, "button": state.button,
@@ -261,8 +266,11 @@ impl App {
     }
 
     pub fn seed_amap(&self, credentials: MapCredentials) -> Result<bool> {
-        // Serial writes must not race the raw userdata backup.
+        // Hold the same lock as backup and OTA reservation through the NVS write.
         let mut state = self.state.lock().map_err(|_| "状态暂不可用")?;
+        if state.network_busy {
+            return Err(PairingBusy.into());
+        }
         let written = self
             .maps
             .lock()
@@ -275,7 +283,7 @@ impl App {
     }
 
     pub fn import_pairing(&self, bytes: &[u8]) -> Result<()> {
-        let pairing = iphone::SavedPairing::serial(bytes)?;
+        let pairing = pairing_store::SavedPairing::serial(bytes)?;
         self.replace_pairing(pairing, false)
     }
 
@@ -307,7 +315,7 @@ impl App {
         state.revision += 1;
     }
 
-    pub fn replace_pairing(&self, record: iphone::SavedPairing, native: bool) -> Result<()> {
+    pub fn replace_pairing(&self, record: pairing_store::SavedPairing, native: bool) -> Result<()> {
         let mut state = self.state.lock().map_err(|_| "状态暂不可用")?;
         if state.pairing_busy != native {
             return Err(PairingBusy.into());
@@ -315,9 +323,21 @@ impl App {
         state.check_phone_idle()?;
         let pairing = self.pairing.lock().map_err(|_| "配对资料暂不可用")?;
         let mut data = self.data.lock().map_err(|_| "地点暂不可用")?;
+        // Clear the address first so a power cycle never associates a new identity
+        // with the previous phone. Keep the old identity usable on a failed write.
+        let previous_address = data.phone_ip;
         data.forget_phone()?;
-        record.save(&pairing)?;
-        state.phone = record.phone;
+        state.phone = match record.save(&pairing) {
+            Ok(phone) => phone,
+            Err(error) => {
+                if let Some(address) = previous_address
+                    && data.remember_phone(address).is_err()
+                {
+                    log::warn!("Could not restore the previous phone address");
+                }
+                return Err(error);
+            }
+        };
         state.mode = Mode::Unknown;
         state.location = None;
         state.result = None;
@@ -372,7 +392,7 @@ impl App {
         #[cfg(esp32)]
         {
             let bluetooth = crate::bluetooth::peer();
-            let wifi = last.filter(|address| mappin_box_model::control_client(*address));
+            let wifi = last.filter(|address| mapinbox_model::control_client(*address));
             // Restore on the original path when it still holds the simulation.
             if self
                 .state
@@ -418,6 +438,27 @@ impl App {
         );
         state.event(if result.is_ok() { "info" } else { "error" }, &message);
         state.revision += 1;
+    }
+
+    pub fn begin_update(&self) -> Result<()> {
+        let mut state = self.state.lock().map_err(|_| "状态暂不可用")?;
+        if state.pairing_busy
+            || state.queued_restore.is_some()
+            || state.check_phone_idle().is_err()
+            || self.is_paired() && state.mode != Mode::Real
+        {
+            return Err("请先恢复真实定位，并等待其他操作完成".into());
+        }
+        #[cfg(esp32)]
+        if matches!(
+            crate::bluetooth::snapshot()["state"].as_str(),
+            Some("starting" | "scanning" | "connecting" | "confirming" | "button_pairing")
+        ) {
+            return Err("请先完成蓝牙连接或配对".into());
+        }
+        state.network_busy = true;
+        state.revision += 1;
+        Ok(())
     }
 
     pub fn begin_network_change(&self) -> Result<()> {
@@ -634,7 +675,7 @@ fn complete(job: &Job, result: Result<()>, data: &Mutex<LocationStore>) -> Outco
     let id = job.operation.id;
     if let Err(error) = result {
         let detail = error.to_string();
-        log::warn!("MAPPIN_ACTION_ERROR {id}: {detail}");
+        log::warn!("MAPINBOX_ACTION_ERROR {id}: {detail}");
         return Outcome {
             id,
             ok: false,
@@ -658,7 +699,7 @@ fn complete(job: &Job, result: Result<()>, data: &Mutex<LocationStore>) -> Outco
             message.push_str("，但最近记录未能保存");
         }
     }
-    log::info!("MAPPIN_ACTION_OK {id}: {message}");
+    log::info!("MAPINBOX_ACTION_OK {id}: {message}");
     Outcome {
         id,
         ok: true,

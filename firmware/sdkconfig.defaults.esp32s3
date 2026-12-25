@@ -1,3 +1,6 @@
-# The original N16R8 board needs QIO to avoid flash errors after PSRAM access.
+# The ESP32-S3 board needs QIO to avoid flash errors after PSRAM access.
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# IDF 5.5 otherwise advertises the local-only AP as a DNS server.
+CONFIG_LWIP_DHCPS_ADD_DNS=n

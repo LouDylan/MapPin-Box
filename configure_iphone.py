@@ -45,41 +45,68 @@ async def choose_device():
         raise RuntimeError('没有选择有效手机，未修改配置。')
     return devices[int(answer)-1].serial
 
+class DifferentPhone(RuntimeError):
+    pass
+
+class UnsupportedPhone(RuntimeError):
+    pass
+
+def verify_phone(phone, udid):
+    if not phone.udid or not same_id(phone.udid, udid):
+        raise DifferentPhone('准备服务时发现手机身份不一致，已停止。')
+
+async def check_developer_mode(udid, *, autopair=True):
+    async with await create_using_usbmux(serial=udid, connection_type='USB', autopair=autopair, pair_timeout=90) as phone:
+        verify_phone(phone, udid)
+        info = phone_info(phone)
+        version = tuple(int(x) for x in re.findall(r'\d+', info['product_version'])[:2])
+        if not info['product_type'].startswith('iPhone') or version < (17, 4):
+            raise UnsupportedPhone('本助手需要运行 iOS 17.4 或更新版本的 iPhone。')
+        return info, await phone.get_developer_mode_status()
+
 async def ensure_developer_mode(udid):
     for _ in range(3):
-        async with await create_using_usbmux(serial=udid, connection_type='USB', pair_timeout=90) as phone:
-            info = phone_info(phone)
-            version = tuple(int(x) for x in re.findall(r'\d+', info['product_version'])[:2])
-            if version < (17, 4):
-                raise RuntimeError('本助手使用免管理员权限的连接方式，需要 iOS 17.4 或更新版本。')
-            if await phone.get_developer_mode_status():
-                return info
+        info, enabled = await check_developer_mode(udid)
+        if enabled:
+            return info
         print('请在 iPhone 打开“设置 → 隐私与安全性 → 开发者模式”。按手机提示重启、解锁并确认开启。')
         if await ask('完成后保持数据线连接，按回车继续；输入 q 退出：') == 'q':
             raise RuntimeError('已停止。盒子配对尚未更改。')
     raise RuntimeError('开发者模式仍未就绪。请完成手机上的确认，再重新运行。')
 
-async def prepare_identity(udid):
-    async with UserspaceRsdTunnel(serial=udid) as rsd:
-        if not same_id(rsd.udid, udid):
-            raise RuntimeError('准备服务时发现手机身份不一致，已停止。')
+async def prepare_identity(udid, *, repair_only=False, progress=None):
+    options = dict(serial=udid, autopair=False, remotepairing_fallback=False)
+    async with UserspaceRsdTunnel(**options) as rsd:
+        verify_phone(rsd, udid)
+        if progress:
+            progress("image")
         await ensure_developer_image(rsd)
-        async with await create_using_usbmux(serial=udid, connection_type='USB', autopair=False) as phone:
-            await phone.set_enable_wifi_connections(True)
-        remote = CoreDeviceTunnelService(rsd)
-        try:
-            await remote.connect(autopair=True)
-        except RemotePairingCompletedError:
-            # The library saved the record before the peer closed this first pairing connection.
-            pass
-        finally:
-            await remote.close()
-    from pymobiledevice3.pair_records import iter_remote_pair_records_by_identifier
-    for identifier, path, _ in iter_remote_pair_records_by_identifier():
-        if same_id(identifier, udid): path.chmod(0o600)
+        if not repair_only:
+            if progress:
+                progress("wireless")
+            async with await create_using_usbmux(serial=udid, connection_type='USB', autopair=False) as phone:
+                verify_phone(phone, udid)
+                await phone.set_enable_wifi_connections(True)
+            remote = CoreDeviceTunnelService(rsd)
+            try:
+                if progress:
+                    progress("phonePairing")
+                await remote.connect(autopair=True)
+            except RemotePairingCompletedError:
+                # The library saved the record before the peer closed this first pairing connection.
+                pass
+            finally:
+                await remote.close()
+            from pymobiledevice3.pair_records import iter_remote_pair_records_by_identifier
+            for identifier, path, _ in iter_remote_pair_records_by_identifier():
+                if same_id(identifier, udid): path.chmod(0o600)
     # Opening the location service is a readiness check; no set/clear command is sent.
-    async with UserspaceRsdTunnel(serial=udid) as rsd, DvtProvider(rsd) as dvt, LocationSimulation(dvt):
-        pass
+    if progress:
+        progress("locationCheck")
+    async with UserspaceRsdTunnel(**options) as rsd:
+        verify_phone(rsd, udid)
+        async with DvtProvider(rsd) as dvt, LocationSimulation(dvt):
+            pass
 
 async def run(args):
     if args.check:
@@ -111,7 +138,7 @@ async def run(args):
         return
     await asyncio.to_thread(provision, port, payload)
     save_selected(udid)
-    print('接入完成。拔掉 iPhone 数据线，加入盒子热点，打开 http://mappin.local/（备用地址 http://192.168.71.1/）。\n日常可独立供电使用。手机重启或系统更新后若服务不可用，重新运行“准备iPhone定位服务.command”。')
+    print('接入完成。拔掉 iPhone 数据线，加入盒子热点，打开 http://mapinbox.local/（备用地址 http://192.168.71.1/）。\n日常可独立供电使用。手机重启或系统更新后若服务不可用，重新运行“准备iPhone定位服务.command”。')
 
 def main():
     os.umask(0o077)

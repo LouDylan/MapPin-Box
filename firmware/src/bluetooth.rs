@@ -1,4 +1,4 @@
-use mappin_box_model::indicator::Pattern;
+use mapinbox_model::indicator::Pattern;
 use std::net::Ipv4Addr;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,18 +32,18 @@ mod classic {
     static STARTED: AtomicBool = AtomicBool::new(false);
 
     unsafe extern "C" {
-        fn mappin_bt_start() -> sdk::esp_err_t;
-        fn mappin_bt_endpoint(local: *mut u32, peer: *mut u32) -> bool;
-        fn mappin_bt_state(code: *mut u32, button: *mut bool) -> u32;
-        fn mappin_bt_candidate(index: u32, name: *mut c_char) -> bool;
-        fn mappin_bt_action(action: u32, value: u32) -> sdk::esp_err_t;
-        fn mappin_bt_button() -> bool;
+        fn mapinbox_bt_start() -> sdk::esp_err_t;
+        fn mapinbox_bt_endpoint(local: *mut u32, peer: *mut u32) -> bool;
+        fn mapinbox_bt_state(code: *mut u32, button: *mut bool) -> u32;
+        fn mapinbox_bt_candidate(index: u32, name: *mut c_char) -> bool;
+        fn mapinbox_bt_action(action: u32, value: u32) -> sdk::esp_err_t;
+        fn mapinbox_bt_button() -> bool;
     }
 
     pub fn start() {
-        match EspError::convert(unsafe { mappin_bt_start() }) {
+        match EspError::convert(unsafe { mapinbox_bt_start() }) {
             Ok(()) => STARTED.store(true, Ordering::Release),
-            Err(error) => log::warn!("MAPPIN_BT_UNAVAILABLE: {error}; Wi-Fi remains available"),
+            Err(error) => log::warn!("MAPINBOX_BT_UNAVAILABLE: {error}; Wi-Fi remains available"),
         }
     }
 
@@ -52,7 +52,7 @@ mod classic {
             return None;
         }
         let (mut local, mut peer) = (0, 0);
-        unsafe { mappin_bt_endpoint(&mut local, &mut peer) }.then(|| Endpoint {
+        unsafe { mapinbox_bt_endpoint(&mut local, &mut peer) }.then(|| Endpoint {
             local: Ipv4Addr::from(local.to_ne_bytes()),
             peer: Ipv4Addr::from(peer.to_ne_bytes()),
         })
@@ -63,12 +63,12 @@ mod classic {
     }
 
     pub fn button() -> bool {
-        STARTED.load(Ordering::Acquire) && unsafe { mappin_bt_button() }
+        STARTED.load(Ordering::Acquire) && unsafe { mapinbox_bt_button() }
     }
 
     pub fn button_pattern() -> Option<Pattern> {
         let (mut code, mut button) = (0, false);
-        unsafe { mappin_bt_state(&mut code, &mut button) };
+        unsafe { mapinbox_bt_state(&mut code, &mut button) };
         button.then_some(Pattern::BluetoothPairing)
     }
 
@@ -90,7 +90,7 @@ mod classic {
                 Self::Connect { device } => (1, device),
                 Self::Confirm { code } => (2, code),
             };
-            EspError::convert(unsafe { mappin_bt_action(action, value) })
+            EspError::convert(unsafe { mapinbox_bt_action(action, value) })
                 .map_err(|_| "蓝牙状态已变化，请刷新后重试")
         }
     }
@@ -100,7 +100,7 @@ mod classic {
             return json!({"state": "unavailable"});
         }
         let (mut code, mut button) = (0, false);
-        let phase = unsafe { mappin_bt_state(&mut code, &mut button) };
+        let phase = unsafe { mapinbox_bt_state(&mut code, &mut button) };
         let address = endpoint().map(|endpoint| endpoint.local);
         let state = match (phase, button) {
             (_, true) => "button_pairing",
@@ -117,7 +117,7 @@ mod classic {
         if matches!(state, "idle" | "failed") {
             let mut name = [0; 65];
             for id in 0.. {
-                if !unsafe { mappin_bt_candidate(id, name.as_mut_ptr()) } {
+                if !unsafe { mapinbox_bt_candidate(id, name.as_mut_ptr()) } {
                     break;
                 }
                 let name = unsafe { CStr::from_ptr(name.as_ptr()) }.to_string_lossy();

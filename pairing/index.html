@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MapinBox Pairing</title>
+<link rel="stylesheet" href="/pairing.css">
+<script defer src="/pairing.js"></script>
+</head>
+<body>
+<header>
+  <strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>MapinBox</strong>
+  <button id="lang" type="button">中文</button>
+</header>
+<main>
+  <ol id="steps" aria-label="Progress"><li></li><li></li><li></li></ol>
+  <section>
+    <div role="status" aria-live="polite">
+      <h1 id="title">MapinBox Pairing</h1>
+      <p id="hint"></p>
+    </div>
+    <div id="devices">
+      <div id="board">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M9 6h6v6H9zM9 22v-4h6v4M2 7h3M2 11h3M2 15h3M19 7h3M19 11h3M19 15h3"/></svg>
+        <div><strong>ESP32</strong><span></span></div>
+      </div>
+      <div id="phone">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 5h4M11 19h2"/></svg>
+        <div><strong>iPhone</strong><span></span></div>
+      </div>
+    </div>
+    <p id="note" hidden></p>
+    <div id="consent" hidden>
+      <label><input id="restored" type="checkbox"><span></span></label>
+      <label><input id="authorize" type="checkbox"><span></span></label>
+    </div>
+    <div id="actions">
+      <button id="primary" type="button" hidden></button>
+      <button id="secondary" type="button" hidden></button>
+    </div>
+  </section>
+  <footer><span id="privacy"></span><button id="exit" type="button" hidden></button></footer>
+</main>
+</body>
+</html>

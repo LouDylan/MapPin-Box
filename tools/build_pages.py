@@ -5,9 +5,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 import shutil
 import tomllib
+
+if __package__:
+    from .firmware_image import web_parts, write_web_parts
+    from .sign_ota import verified_metadata
+else:
+    from firmware_image import web_parts, write_web_parts
+    from sign_ota import verified_metadata
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE_SRC = ROOT / "site"
@@ -19,6 +27,7 @@ PORTAL_FILES = [
     ("admin.css", "admin.css"),
     ("admin.js", "admin.js"),
     ("api.mjs", "api.mjs"),
+    ("ota.mjs", "ota.mjs"),
     ("i18n.mjs", "i18n.mjs"),
     ("coordinates.mjs", "coordinates.mjs"),
     ("current-location.mjs", "current-location.mjs"),
@@ -109,25 +118,51 @@ def build_pages(output: Path, firmware_dir: Path | None = None) -> dict:
         else:
             shutil.copy2(item, target)
 
+    landing = output / "index.html"
+    landing.write_text(landing.read_text(encoding="utf-8").replace("__MAPINBOX_VERSION__", version), encoding="utf-8")
+
     # 2. Copy release firmware manifests & merged binaries for same-origin Web Flasher
     fw_out = output / "firmware"
     fw_out.mkdir(parents=True, exist_ok=True)
     available_boards: dict[str, dict] = {}
     if firmware_dir and firmware_dir.is_dir():
-        for file in sorted(firmware_dir.iterdir()):
-            if file.is_file() and (file.name.endswith("-merged.bin") or file.name.startswith("manifest-")):
-                shutil.copy2(file, fw_out / file.name)
-        for board in ("wrover-e", "esp32-s3"):
-            manifest = fw_out / f"manifest-{board}.json"
-            if manifest.is_file():
+        for board, chip in (("wrover-e", "ESP32"), ("esp32-s3", "ESP32-S3")):
+            manifest = firmware_dir / f"manifest-{board}.json"
+            if not manifest.is_file():
+                continue
+            try:
                 data = json.loads(manifest.read_text(encoding="utf-8"))
-                parts = data.get("builds", [{}])[0].get("parts", [])
-                if parts and (fw_out / parts[0]["path"]).is_file():
-                    available_boards[board] = {
-                        "manifest": f"./firmware/{manifest.name}",
-                        "binary": f"./firmware/{parts[0]['path']}",
-                        "version": data.get("version", version),
-                    }
+            except (ValueError, UnicodeError):
+                continue
+            if not isinstance(data, dict) or not str(data.get("name", "")).startswith("MapinBox "):
+                continue
+            release = data.get("version")
+            if not isinstance(release, str) or not re.fullmatch(r"[0-9]+(?:[.][0-9]+){2}(?:[-+][0-9A-Za-z.-]+)?", release):
+                continue
+            binary = firmware_dir / f"mapinbox-{board}-v{release}-merged.bin"
+            ota = data.get("builds") == [{"chipFamily": chip, "parts": web_parts(binary.name)}]
+            parts = web_parts(binary.name, ota=ota)
+            if data.get("builds") != [{"chipFamily": chip, "parts": parts}] or not binary.is_file():
+                continue
+            try:
+                write_web_parts(binary, board, fw_out, ota=ota)
+            except ValueError:
+                continue
+            if ota:
+                signed = firmware_dir / f"ota-{board}.json"
+                info = verified_metadata(signed, board, release, (fw_out / parts[1]["path"]).read_bytes())
+                if info:
+                    (fw_out / signed.name).write_text(json.dumps(info) + "\n", encoding="ascii")
+            shutil.copy2(binary, fw_out / binary.name)
+            # Older manifests can force a full erase on boards without Improv Serial.
+            # Always show the optional "Erase device" checkbox in ESP Web Tools 10.5.2.
+            data["new_install_prompt_erase"] = True
+            (fw_out / manifest.name).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            available_boards[board] = {
+                "manifest": f"./firmware/{manifest.name}",
+                "binary": f"./firmware/{binary.name}",
+                "version": release,
+            }
 
     meta = {"version": version, "boards": available_boards}
     (output / "release-meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
@@ -152,7 +187,7 @@ def build_pages(output: Path, firmware_dir: Path | None = None) -> dict:
         else:
             shutil.copy2(src_path, dst_path)
 
-    bridge_src = (SITE_SRC / "demo-bridge.js").read_text(encoding="utf-8").replace("__MAPPIN_VERSION__", version)
+    bridge_src = (SITE_SRC / "demo-bridge.js").read_text(encoding="utf-8").replace("__MAPINBOX_VERSION__", version)
     (demo_dir / "demo-bridge.js").write_text(bridge_src, encoding="utf-8")
 
     portal_html = (FW_SRC / "portal.html").read_text(encoding="utf-8")

@@ -5,8 +5,7 @@ mod existing;
 mod iphone_session;
 mod pairing;
 
-use enigma_embedded_bridge_protocol::{MAX_PAIRING_RECORD_BYTES, decode_pairing_bundle};
-use enigma_embedded_core::Location;
+use mapinbox_model::provisioning::{MAX_PAIRING_RECORD_BYTES, PairingRecord};
 use esp_idf_sys as sdk;
 use idevice::remote_pairing::RpPairingFile;
 use iphone_session::IphoneController;
@@ -27,19 +26,19 @@ const PAIR_RECORD: &CStr = c"pan_pair_v1";
 static SESSION: OnceLock<Mutex<Session>> = OnceLock::new();
 
 unsafe extern "C" {
-    fn mappin_pan_start(diagnostic: bool, command: unsafe extern "C" fn(*const c_char) -> bool);
-    fn mappin_pan_gateway() -> u32;
-    fn mappin_pan_bond_count() -> i32;
-    fn mappin_setup_start() -> sdk::esp_err_t;
-    fn mappin_setup_stop();
-    fn mappin_setup_address() -> u32;
-    fn mappin_setup_sta_address() -> u32;
-    fn mappin_setup_command(command: *const c_char) -> bool;
-    fn mappin_setup_ifindex(address: u32) -> i32;
-    fn mappin_pair_trace(port: u16);
-    fn mappin_location_mdns_enable(address: u32) -> sdk::esp_err_t;
-    fn mappin_location_mdns_report(address: u32);
-    fn mappin_location_http_start(html: *const u8, size: usize) -> sdk::esp_err_t;
+    fn mapinbox_pan_start(diagnostic: bool, command: unsafe extern "C" fn(*const c_char) -> bool);
+    fn mapinbox_pan_gateway() -> u32;
+    fn mapinbox_pan_bond_count() -> i32;
+    fn mapinbox_setup_start() -> sdk::esp_err_t;
+    fn mapinbox_setup_stop();
+    fn mapinbox_setup_address() -> u32;
+    fn mapinbox_setup_sta_address() -> u32;
+    fn mapinbox_setup_command(command: *const c_char) -> bool;
+    fn mapinbox_setup_ifindex(address: u32) -> i32;
+    fn mapinbox_pair_trace(port: u16);
+    fn mapinbox_location_mdns_enable(address: u32) -> sdk::esp_err_t;
+    fn mapinbox_location_mdns_report(address: u32);
+    fn mapinbox_location_http_start(html: *const u8, size: usize) -> sdk::esp_err_t;
 }
 
 struct RecordStore(sdk::nvs_handle_t);
@@ -97,9 +96,8 @@ impl RecordStore {
             return Ok(RpPairingFile::from_bytes(&bytes)?);
         }
         if let Some(bytes) = self.read(c"pair_bundle_v2")? {
-            let bundle = decode_pairing_bundle(&bytes).map_err(|err| err.to_string())?;
-            let remote = bundle.remote.ok_or("配对备份缺少开发者配对资料")?;
-            return Ok(RpPairingFile::from_bytes(remote)?);
+            let bundle = PairingRecord::legacy(&bytes)?;
+            return Ok(RpPairingFile::from_bytes(bundle.remote.as_ref())?);
         }
         Err("请先配对定位服务".into())
     }
@@ -129,7 +127,7 @@ impl Session {
         let controller = self.controller.as_mut().expect("controller initialized");
         let result = if set {
             self.restore_at = Some(Instant::now() + TEST_WINDOW);
-            controller.set(&Location::new("上海市中心", "31.2304", "121.4737"))
+            controller.set(31.2304, 121.4737)
         } else {
             controller.restore()
         };
@@ -180,7 +178,7 @@ fn dispatch(uri: &CStr, local: Ipv4Addr, peer: IpAddr) -> Result<(i32, String)> 
 
 /// The C server supplies a valid URI and a writable response buffer.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn mappin_location_command(
+unsafe extern "C" fn mapinbox_location_command(
     uri: *const c_char,
     local: u32,
     peer: u32,
@@ -191,7 +189,7 @@ unsafe extern "C" fn mappin_location_command(
     let local = Ipv4Addr::from(local.to_ne_bytes());
     let (status, text) =
         dispatch(unsafe { CStr::from_ptr(uri) }, local, address).unwrap_or_else(|error| {
-            log::warn!("MAPPIN_BT_COMMAND_FAILED: {error}");
+            log::warn!("MAPINBOX_BT_COMMAND_FAILED: {error}");
             (502, error.to_string())
         });
     let mut len = text.len().min(capacity - 1);
@@ -227,7 +225,7 @@ fn run() -> Result<()> {
     let needs_setup = pairing.load_pairing().is_err();
     pairing::set_saved(!needs_setup);
     if !needs_setup {
-        log::info!("MAPPIN_FIRST_SETUP_SAVED");
+        log::info!("MAPINBOX_FIRST_SETUP_SAVED");
     }
     let session = Session {
         pairing,
@@ -240,18 +238,18 @@ fn run() -> Result<()> {
         .set(Mutex::new(session))
         .map_err(|_| "定位会话已经启动")?;
     let session = SESSION.get().ok_or("定位会话尚未启动")?;
-    unsafe { mappin_pan_start(false, existing::command) };
+    unsafe { mapinbox_pan_start(false, existing::command) };
     let page = include_bytes!("index.html");
-    EspError::convert(unsafe { mappin_location_http_start(page.as_ptr(), page.len()) })?;
+    EspError::convert(unsafe { mapinbox_location_http_start(page.as_ptr(), page.len()) })?;
     if needs_setup {
-        log::info!("MAPPIN_FIRST_SETUP_REQUIRED");
-        if unsafe { mappin_pan_bond_count() } == 0 {
-            if let Err(error) = EspError::convert(unsafe { mappin_setup_start() }) {
-                log::warn!("MAPPIN_FIRST_SETUP_START_FAILED: {error}");
+        log::info!("MAPINBOX_FIRST_SETUP_REQUIRED");
+        if unsafe { mapinbox_pan_bond_count() } == 0 {
+            if let Err(error) = EspError::convert(unsafe { mapinbox_setup_start() }) {
+                log::warn!("MAPINBOX_FIRST_SETUP_START_FAILED: {error}");
             }
         }
     }
-    log::info!("MAPPIN_BT_LOCATION_READY");
+    log::info!("MAPINBOX_BT_LOCATION_READY");
     loop {
         if let Ok(mut session) = session.try_lock() {
             pairing::commit_pending(&mut session);
@@ -263,6 +261,6 @@ fn run() -> Result<()> {
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("MAPPIN_BT_LOCATION_STARTUP_ERROR: {error}");
+        eprintln!("MAPINBOX_BT_LOCATION_STARTUP_ERROR: {error}");
     }
 }

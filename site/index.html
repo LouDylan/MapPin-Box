@@ -3,161 +3,283 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MapPin-Box — 1-Click Web Flasher &amp; Live Demo</title>
-<meta name="description" content="Flash MapPin-Box Rust firmware onto Waveshare ESP32-WROVER-E or ESP32-S3 directly from Chrome or Edge, or try the live interactive browser demo.">
+<title>MapinBox — Simulate iPhone GPS in Safari with an ESP32-S3</title>
+<meta name="description" content="Try the iPhone demo or flash an ESP32-S3 from desktop Chrome or Edge. Pair once over USB, then use Safari over Wi-Fi to set and restore your location.">
 <link rel="icon" href="./demo/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./style.css">
-<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
 </head>
 <body>
 <div class="page">
   <header class="topbar">
     <div class="brand">
       <span class="dot" aria-hidden="true"></span>
-      <strong>MapPin-Box</strong>
-      <span id="version-pill" class="pill">v0.15.0</span>
+      <strong>MapinBox</strong>
+      <span id="version-pill" class="pill">Demo v__MAPINBOX_VERSION__</span>
     </div>
     <nav class="nav-actions">
-      <a class="link-btn" href="./demo/" data-t="nav_demo">Live Demo</a>
-      <a class="link-btn" href="https://github.com/LouDylan/MapPin-Box" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a class="link-btn" href="./demo/" data-t="nav_demo">Live demo</a>
+      <a class="link-btn" href="https://github.com/LouDylan/MapinBox" target="_blank" rel="noopener noreferrer">GitHub</a>
       <button id="lang-toggle" class="lang-btn" type="button">中文</button>
     </nav>
   </header>
 
   <main>
     <section class="hero">
-      <h1 data-t="hero_title">Simulate iPhone GPS from a $6 ESP32 box.</h1>
-      <p class="lead" data-t="hero_lead">Standalone Rust + ESP-IDF firmware over Classic Bluetooth PAN or Wi-Fi. No jailbreak, no tethered laptop, no compiler needed to flash.</p>
-      <div class="hero-cta">
-        <a class="btn primary" href="#flasher" data-t="cta_flash">Flash Firmware (USB)</a>
-        <a class="btn secondary" href="./demo/" data-t="cta_demo">Try Interactive UI Demo</a>
+      <div class="hero-copy">
+        <p class="board-intro" data-t="board_intro">ESP32-S3 · Board only, about $5–$6</p>
+        <h1 data-t="hero_title">Simulate iPhone GPS in Safari</h1>
+        <p class="lead" data-t="hero_lead">First, flash the board on a computer, pair your iPhone over USB and enable Developer Mode. After that, join the board’s Wi-Fi to set or restore your location in Safari.</p>
+        <div class="hero-cta">
+          <a class="btn primary" href="./demo/" data-t="cta_demo">Try the demo</a>
+          <a class="btn secondary" href="#flasher" id="flash-link">Set up on a computer</a>
+        </div>
       </div>
+      <a class="demo-preview" href="./demo/">
+        <picture>
+          <source media="(max-width: 600px)" srcset="./iphone-en.jpg" width="1020" height="1880">
+          <img src="./iphone-pair-en.jpg" width="2000" height="1920" alt="Try MapinBox on iPhone, showing the map and Restore Real GPS button" fetchpriority="high">
+        </picture>
+      </a>
     </section>
 
     <section id="flasher" class="card">
       <div class="card-head">
-        <h2 data-t="flasher_title">1-Click Browser Web Flasher</h2>
-        <span class="badge" data-t="flasher_browser">Chrome / Edge WebSerial</span>
+        <h2 data-t="flasher_title">Flash your board on a computer</h2>
+        <span class="badge" data-t="flasher_browser">Desktop Chrome or Edge</span>
       </div>
-      <p class="hint" data-t="flasher_hint">Plug your board into USB-C, select your hardware model below, and click Install. No Rust toolchain or ESP-IDF required.</p>
+      <div id="handoff" hidden>
+        <p class="hint" data-t="handoff_text">Open this link in Chrome or Edge on your computer.</p>
+        <button id="copy-link" class="btn secondary" type="button" data-t="copy_link">Copy setup link</button>
+        <a id="setup-url" hidden></a>
+        <span id="copy-status" role="status"></span>
+      </div>
+      <p class="hint" data-t="flasher_hint">Back up an existing board first. Connect it with a USB data cable, select your exact model and click Install. When upgrading, leave Erase device unchecked and click Next to keep settings and Bluetooth pairing.</p>
 
       <div class="board-grid" role="radiogroup" aria-label="Board selection">
-        <label class="board-option selected" data-board="wrover-e">
-          <input type="radio" name="board" value="wrover-e" checked>
+        <label class="board-option selected" data-board="esp32-s3">
+          <input type="radio" name="board" value="esp32-s3" checked>
           <div class="board-title">
-            <strong>Waveshare ESP32-WROVER-E</strong>
+            <strong>ESP32-S3</strong>
             <span class="tag" data-t="recommended">Recommended</span>
           </div>
-          <p data-t="board_wrover_desc">16 MB Flash / 8 MB PSRAM · Classic Bluetooth PAN + Wi-Fi fallback · Wireless iOS 27+ Developer Pairing</p>
+          <p data-t="board_s3_desc">16 MB QIO flash and 8 MB OPI PSRAM. Pair by USB on iOS 17.4 or later. For daily use, connect to MapinBox-XXXX over Wi-Fi.</p>
         </label>
 
-        <label class="board-option" data-board="esp32-s3">
-          <input type="radio" name="board" value="esp32-s3">
+        <label class="board-option" data-board="wrover-e">
+          <input type="radio" name="board" value="wrover-e">
           <div class="board-title">
-            <strong>ESP32-S3 N16R8</strong>
-            <span class="tag muted">Wi-Fi</span>
+            <strong>ESP32-WROVER-E</strong>
+            <span class="tag muted" data-t="bluetooth">Bluetooth</span>
           </div>
-          <p data-t="board_s3_desc">16 MB QIO Flash / 8 MB OPI PSRAM · Dedicated local Wi-Fi AP (MapPin-XXXX) + upstream NAPT</p>
+          <p data-t="board_wrover_desc">16 MB flash and 8 MB PSRAM. Use Classic Bluetooth PAN or Wi-Fi. Pair wirelessly on iOS 27 or later, or by USB on iOS 17.4 or later.</p>
         </label>
       </div>
+
 
       <div id="flash-controls" class="flash-controls">
         <esp-web-install-button id="install-button" hidden>
-          <button slot="activate" class="btn primary" type="button" data-t="install_btn">Install MapPin-Box Firmware</button>
-          <span slot="unsupported" class="warn-text" data-t="webserial_unsupported">Your browser does not support WebSerial. Please open this page in desktop Chrome or Edge.</span>
-          <span slot="not-allowed" class="warn-text" data-t="webserial_https">WebSerial requires HTTPS or localhost.</span>
+          <button slot="activate" class="btn primary" type="button" data-t="install_btn">Install MapinBox Firmware</button>
+          <span slot="unsupported" class="warn-text" data-t="webserial_unsupported">To flash the board, open this page in Chrome or Edge on a computer.</span>
+          <span slot="not-allowed" class="warn-text" data-t="webserial_https">Web Serial requires HTTPS or localhost.</span>
         </esp-web-install-button>
+        <a class="btn secondary" href="#pairing" data-t="pair_now">Pair iPhone</a>
 
         <div id="flash-fallback" class="fallback-box" hidden>
-          <p id="fallback-text" data-t="no_release_yet">Prebuilt release binaries are not attached to this Pages build yet. Download a release or package locally with <code>python3 mappin.py package</code>.</p>
-          <a class="btn secondary" href="https://github.com/LouDylan/MapPin-Box/releases" target="_blank" rel="noopener noreferrer" data-t="view_releases">View GitHub Releases</a>
+          <p id="fallback-text" role="status">No image is available here for this board. Check GitHub Releases or try the demo.</p>
+          <a class="btn secondary" href="https://github.com/LouDylan/MapinBox/releases" target="_blank" rel="noopener noreferrer" data-t="view_releases">View GitHub Releases</a>
         </div>
       </div>
+
+      <p id="install-next" class="hint" data-t="install_next" hidden>When you see “Installation complete!”, close the dialog to continue pairing.</p>
+      <section id="pairing" aria-labelledby="pair-title" tabindex="-1">
+        <p id="flash-result" role="status" hidden></p>
+        <div class="card-head"><h2 id="pair-title" data-t="pair_now">Pair iPhone</h2><span class="badge" data-t="local">Local USB assistant</span></div>
+        <p class="hint" data-t="pairing_prep">Already flashed? Close the installer and connect the board and your unlocked iPhone to this computer with two USB data cables.</p>
+        <div class="pair-actions">
+          <select id="platform" aria-label="Computer">
+            <option value="macos-arm64">macOS · Apple Silicon</option>
+            <option value="macos-x86_64">macOS · Intel</option>
+            <option value="windows-x86_64">Windows · x64</option>
+          </select>
+          <a class="btn primary" id="download" href="https://github.com/LouDylan/MapinBox/releases" rel="noopener noreferrer">GitHub Releases</a>
+        </div>
+        <p id="pair-instructions" class="hint"></p>
+        <a id="setup-guide" href="https://github.com/LouDylan/MapinBox/blob/main/docs/guide.md" data-t="setup_guide">See the pairing instructions</a>
+      </section>
     </section>
 
     <section class="steps">
       <article class="step-card">
         <span class="step-num">1</span>
-        <h3 data-t="step1_title">Flash in 60 Seconds</h3>
-        <p data-t="step1_body">Connect your ESP32 board over USB-C and flash directly from Chrome or Edge above. Existing NVS user data stays untouched unless erased.</p>
+        <h3 data-t="step2_title">Join the hotspot</h3>
+        <p data-t="step2_body">Unplug the phone and keep the board powered. Join MapinBox-XXXX with the default password 88888888. Your iPhone uses cellular data for maps. Optional upstream Wi-Fi is for the board.</p>
       </article>
       <article class="step-card">
         <span class="step-num">2</span>
-        <h3 data-t="step2_title">Pair Your iPhone</h3>
-        <p data-t="step2_body">On WROVER-E + iOS 27+, pair over Bluetooth and complete Developer Pairing right in Safari. On ESP32-S3 or older iOS, run <code>mappin.py setup</code> once.</p>
-      </article>
-      <article class="step-card">
-        <span class="step-num">3</span>
-        <h3 data-t="step3_title">Control at mappin.local</h3>
-        <p data-t="step3_body">Open <code>http://mappin.local/</code> in iPhone Safari, pick any location on the map, and press BOOT anytime to restore your real GPS.</p>
+        <h3 data-t="step3_title">Set and restore your location</h3>
+        <p data-t="step3_body">Open http://mapinbox.local/ in Safari. Preview a place, tap Set Location and check Apple Maps. Tap Restore Real GPS and verify your real location before unplugging the board.</p>
       </article>
     </section>
   </main>
 
   <footer class="footer">
-    <p>MapPin-Box · GPL-3.0-only · <a href="https://github.com/LouDylan/MapPin-Box" target="_blank" rel="noopener noreferrer">Source Code</a> · <a href="./demo/" data-t="nav_demo">Live Demo</a></p>
+    <p>MapinBox · <a href="./demo/licenses.txt">Firmware · MIT</a> · <a href="https://github.com/LouDylan/MapinBox" target="_blank" rel="noopener noreferrer" data-t="source_code">Source code</a> · <a href="./demo/" data-t="nav_demo">Live demo</a></p>
   </footer>
 </div>
 
 <script>
 const COPY = {
   en: {
-    nav_demo: 'Live Demo',
-    hero_title: 'Simulate iPhone GPS from a $6 ESP32 box.',
-    hero_lead: 'Standalone Rust + ESP-IDF firmware over Classic Bluetooth PAN or Wi-Fi. No jailbreak, no tethered laptop, no compiler needed to flash.',
-    cta_flash: 'Flash Firmware (USB)',
-    cta_demo: 'Try Interactive UI Demo',
-    flasher_title: '1-Click Browser Web Flasher',
-    flasher_browser: 'Chrome / Edge WebSerial',
-    flasher_hint: 'Plug your board into USB-C, select your hardware model below, and click Install. No Rust toolchain or ESP-IDF required.',
+    nav_demo: 'Live demo',
+    board_intro: 'ESP32-S3 · Board only, about $5–$6',
+    hero_title: 'Simulate iPhone GPS in Safari',
+    hero_lead: 'First, flash the board on a computer, pair your iPhone over USB and enable Developer Mode. After that, join the board’s Wi-Fi to set or restore your location in Safari.',
+    cta_demo: 'Try the demo',
+    cta_flash: 'Flash via USB',
+    cta_desktop: 'Computer setup',
+    handoff_text: 'Open this link in Chrome or Edge on your computer.',
+    copy_link: 'Copy setup link',
+    link_copied: 'Link copied',
+    copy_manual: 'Press and hold the link to copy it.',
+    loading_firmware: 'Checking the firmware for this board…',
+    meta_error: 'Couldn’t load firmware details. Reload the page or check GitHub Releases.',
+    install_error: 'The installer didn’t load. Reload the page or download the firmware from GitHub.',
+    preview_alt: 'Try MapinBox on iPhone, showing the map and Restore Real GPS button',
+    flasher_title: 'Flash your board on a computer',
+    flasher_browser: 'Desktop Chrome or Edge',
+    flasher_hint: 'Back up an existing board first. Connect it with a USB data cable, select your exact model and click Install. When upgrading, leave Erase device unchecked and click Next to keep settings and Bluetooth pairing.',
+    install_next: 'When you see “Installation complete!”, close the dialog to continue pairing.',
+    pair_now: 'Pair iPhone',
+    local: 'Local USB assistant',
+    pairing_prep: 'Already flashed? Close the installer and connect the board and your unlocked iPhone to this computer with two USB data cables.',
+    paired_next: 'Installation finished. Next, pair your iPhone. The assistant will verify your board and firmware.',
+    download: 'Download pairing assistant',
+    platform: 'Computer',
+    mac: 'Choose your Mac chip in Apple menu → About This Mac. Unzip and open MapinBox Pairing. Follow the prompts on your iPhone. The app is not notarized. If blocked, check the release details.',
+    win: 'Install Apple Devices for USB support. Extract the entire ZIP and open MapinBox Pairing.exe. Follow the prompts on your iPhone. This build is unsigned.',
+    missing_app: 'No assistant for this computer is listed here. Check GitHub Releases for published downloads.',
     recommended: 'Recommended',
-    board_wrover_desc: '16 MB Flash / 8 MB PSRAM · Classic Bluetooth PAN + Wi-Fi fallback · Wireless iOS 27+ Developer Pairing',
-    board_s3_desc: '16 MB QIO Flash / 8 MB OPI PSRAM · Dedicated local Wi-Fi AP (MapPin-XXXX) + upstream NAPT',
-    install_btn: 'Install MapPin-Box Firmware',
-    webserial_unsupported: 'Your browser does not support WebSerial. Please open this page in desktop Chrome or Edge.',
-    webserial_https: 'WebSerial requires HTTPS or localhost.',
-    no_release_yet: 'Prebuilt release binaries are not attached to this Pages build yet. Publish a GitHub Release with merged .bin assets (via `python3 mappin.py package`) to enable 1-click flashing.',
+    bluetooth: 'Bluetooth',
+    board_s3_desc: '16 MB QIO flash and 8 MB OPI PSRAM. Pair by USB on iOS 17.4 or later. For daily use, connect to MapinBox-XXXX over Wi-Fi.',
+    board_wrover_desc: '16 MB flash and 8 MB PSRAM. Use Classic Bluetooth PAN or Wi-Fi. Pair wirelessly on iOS 27 or later, or by USB on iOS 17.4 or later.',
+    install_btn: 'Install MapinBox Firmware',
+    webserial_unsupported: 'To flash the board, open this page in Chrome or Edge on a computer.',
+    webserial_https: 'Web Serial requires HTTPS or localhost.',
+    no_release_yet: 'No image is available here for this board. Check GitHub Releases or try the demo.',
     view_releases: 'View GitHub Releases',
-    step1_title: 'Flash in 60 Seconds',
-    step1_body: 'Connect your ESP32 board over USB-C and flash directly from Chrome or Edge above. No compiler or driver setup headache.',
-    step2_title: 'Pair Your iPhone',
-    step2_body: 'On WROVER-E + iOS 27+, pair over Bluetooth and finish Developer Pairing directly in Safari. On ESP32-S3 or older iOS, run mappin.py setup once.',
-    step3_title: 'Control at mappin.local',
-    step3_body: 'Open http://mappin.local/ in iPhone Safari, pick any location on the map, and short-press BOOT anytime to restore real GPS.',
+    step2_title: 'Join the hotspot',
+    step2_body: 'Unplug the phone and keep the board powered. Join MapinBox-XXXX with the default password 88888888. Your iPhone uses cellular data for maps. Optional upstream Wi-Fi is for the board.',
+    step3_title: 'Set and restore your location',
+    step3_body: 'Open http://mapinbox.local/ in Safari. Preview a place, tap Set Location and check Apple Maps. Tap Restore Real GPS and verify your real location before unplugging the board.',
+    setup_guide: 'See the pairing instructions',
+    source_code: 'Source code',
   },
   zh: {
-    nav_demo: '在线体验 Demo',
-    hero_title: '用一块 ¥40 ESP32 独立盒子控制 iPhone 模拟定位',
-    hero_lead: '基于 Rust + ESP-IDF 的独立硬件方案，支持经典蓝牙 PAN 或 Wi-Fi。免越狱、脱离电脑运行、无需搭建编译环境即可刷机。',
-    cta_flash: '浏览器一键刷机 (USB)',
-    cta_demo: '体验交互式控制界面',
-    flasher_title: '浏览器一键 Web Flasher',
-    flasher_browser: 'Chrome / Edge WebSerial',
-    flasher_hint: '用 USB-C 数据线连接开发板，在下方选择对应板型并点击安装，60 秒完成烧录。',
+    nav_demo: '在线演示',
+    board_intro: 'ESP32-S3 · 单板约 35 元',
+    hero_title: '在 Safari 里\n模拟 iPhone 定位',
+    hero_lead: '第一次用电脑刷机、通过 USB 配对，再打开 iPhone 开发者模式。以后连上盒子的 Wi-Fi，在 Safari 里选地点，测完就能恢复。',
+    cta_demo: '先试演示',
+    cta_flash: '用 USB 刷机',
+    cta_desktop: '电脑刷机指南',
+    handoff_text: '复制本页链接，在电脑上的 Chrome 或 Edge 中打开。',
+    copy_link: '复制刷机链接',
+    link_copied: '链接已复制',
+    copy_manual: '长按链接即可复制。',
+    loading_firmware: '正在检查此板型的固件…',
+    meta_error: '暂时读不到固件信息。请刷新页面，或查看 GitHub 发布页。',
+    install_error: '刷机工具加载失败。请刷新页面，或从 GitHub 下载固件。',
+    preview_alt: '打开 iPhone 演示，查看地图和「恢复真实定位」按钮',
+    flasher_title: '在电脑上刷机',
+    flasher_browser: '电脑端 Chrome 或 Edge',
+    flasher_hint: '升级前请先备份。用 USB 数据线把开发板接到电脑，选对板型后点「一键烧录 MapinBox 固件」。升级时不要勾选 Erase device，直接点 Next，保留设置和蓝牙配对。',
+    install_next: '看到 Installation complete! 后关闭弹窗，继续配对。',
+    pair_now: '配对 iPhone',
+    local: '本机 USB 助手',
+    pairing_prep: '已刷好固件？关闭烧录窗口。用两根 USB 数据线，把盒子和解锁的 iPhone 接到电脑。',
+    paired_next: '烧录完成，接下来配对 iPhone。助手会核对实际板型和固件。',
+    download: '下载配对助手',
+    platform: '电脑类型',
+    mac: '在苹果菜单 →「关于本机」查看芯片。解压后双击 MapinBox Pairing，按提示在手机上确认。应用尚未公证，若系统拦截，请查看发布说明。',
+    win: '请先安装「Apple 设备」以支持 USB 连接。完整解压后双击 MapinBox Pairing.exe，按提示在手机上确认。此版本尚未签名。',
+    missing_app: '暂未找到适用于这台电脑的配对助手，请到 GitHub 发布页查看。',
     recommended: '推荐',
-    board_wrover_desc: '16 MB Flash / 8 MB PSRAM · 经典蓝牙 PAN（主）+ Wi-Fi 备用 · 支持 iOS 27+ 免电脑无线开发者配对',
-    board_s3_desc: '16 MB QIO Flash / 8 MB OPI PSRAM · 独立 Wi-Fi 热点（MapPin-XXXX）+ 上游 Wi-Fi 转发联网',
-    install_btn: '一键烧录 MapPin-Box 固件',
-    webserial_unsupported: '当前浏览器不支持 WebSerial，请使用桌面版 Chrome 或 Edge 打开本页。',
-    webserial_https: 'WebSerial 需要在 HTTPS 或 localhost 下运行。',
-    no_release_yet: '当前页面构建尚未关联预编译 Release 固件。运行 python3 mappin.py package 打包并发布 GitHub Release 后，此处会自动激活一键烧录。',
-    view_releases: '查看 GitHub Releases',
-    step1_title: '60 秒完成烧录',
-    step1_body: 'USB-C 连接开发板，在 Chrome 或 Edge 直接点上方按钮完成烧录，无需安装 Rust 或 ESP-IDF 工具链。',
-    step2_title: '接入 iPhone',
-    step2_body: 'WROVER-E + iOS 27+ 可全程通过蓝牙和 Safari 完成无线开发者配对；ESP32-S3 或旧版 iOS 运行一次 mappin.py setup 即可。',
-    step3_title: '打开 mappin.local 控制',
-    step3_body: '在 iPhone Safari 打开 http://mappin.local/ 搜地点并一键改位，短按板载 BOOT 键随时恢复真实定位。',
+    bluetooth: '蓝牙',
+    board_s3_desc: '16 MB QIO Flash，8 MB OPI PSRAM。iOS 17.4 及以上版本首次用 USB 配对，日常连接 MapinBox-XXXX 热点。',
+    board_wrover_desc: '16 MB Flash，8 MB PSRAM。支持经典蓝牙 PAN 和 Wi-Fi。iOS 27 起可无线配对，iOS 17.4 起可用 USB 配对。',
+    install_btn: '一键烧录 MapinBox 固件',
+    webserial_unsupported: '请用电脑上的 Chrome 或 Edge 打开本页刷机。',
+    webserial_https: 'Web Serial 需要 HTTPS 或 localhost。',
+    no_release_yet: '这个板型暂时没有可供网页烧录的固件。请查看 GitHub 发布页，或先试用演示。',
+    view_releases: '查看 GitHub 发布页',
+    step2_title: '连接开发板热点',
+    step2_body: '拔下手机数据线，保持开发板供电。手机连接 MapinBox-XXXX，初始密码为 88888888。地图用手机的蜂窝数据加载，可选的上游 Wi-Fi 只供开发板联网。',
+    step3_title: '模拟定位，再恢复',
+    step3_body: '在 Safari 打开 http://mapinbox.local/，预览地点，点“定位到这里”，用苹果地图核对。测完点“恢复真实定位”，确认回到实际位置再断电。',
+    setup_guide: '查看配对步骤',
+    source_code: '源代码',
   },
 };
 
-let lang = (localStorage.getItem('mappin_site_lang') || (navigator.language.startsWith('zh') ? 'zh' : 'en'));
-let meta = { version: '0.15.0', boards: {} };
-let selectedBoard = 'wrover-e';
+function preferredLanguage() {
+  let saved;
+  try { saved = localStorage.getItem('mapinbox_lang') || localStorage.getItem('mapinbox_site_lang'); } catch {}
+  return (saved || navigator.language).startsWith('zh') ? 'zh' : 'en';
+}
+let lang = preferredLanguage();
+const canInstall = window.isSecureContext && 'serial' in navigator && !/iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+const setupUrl = new URL('#flasher', location.href).href;
+let releaseState = 'loading_firmware';
+let installerState = 'loading_firmware';
+let meta = { version: '__MAPINBOX_VERSION__', boards: {} };
+let selectedBoard = 'esp32-s3';
+const platform = document.getElementById('platform');
+if (/Windows/i.test(navigator.userAgent)) platform.value = 'windows-x86_64';
+platform.onchange = updatePairing;
+
+function updatePairing() {
+  const file = 'mapinbox-pairing-' + platform.value + '.zip';
+  const published = Array.isArray(meta.pairing) && meta.pairing.includes(file);
+  const download = document.getElementById('download');
+  const releases = 'https://github.com/LouDylan/MapinBox/releases';
+  download.href = published ? releases + '/latest/download/' + file : releases;
+  download.textContent = COPY[lang][published ? 'download' : 'view_releases'];
+  platform.setAttribute('aria-label', COPY[lang].platform);
+  const instructions = platform.value === 'windows-x86_64' ? 'win' : 'mac';
+  document.getElementById('pair-instructions').textContent = COPY[lang][published ? instructions : 'missing_app'];
+  document.getElementById('flash-result').textContent = COPY[lang].paired_next;
+}
+
+// ESP Web Tools 10.5.2 dispatches a composed, bubbling closed event for
+// cancellations too. Only its finished flash state advances onboarding.
+window.addEventListener('closed', event => {
+  const dialog = event.composedPath()[0];
+  if (dialog.localName !== 'ewt-install-dialog' || dialog._installState?.state !== 'finished' ||
+      dialog.manifestPath !== './firmware/manifest-' + selectedBoard + '.json') return;
+  document.getElementById('flash-result').hidden = false;
+  const panel = document.getElementById('pairing');
+  // Wait for the dialog to release its focus trap and restore its opener.
+  requestAnimationFrame(() => {
+    panel.focus({preventScroll:true});
+    panel.scrollIntoView({block:'start'});
+  });
+});
+document.getElementById('install-button').onclick = () => { document.getElementById('flash-result').hidden = true; };
 
 function applyLang() {
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.getElementById('copy-status').textContent = '';
+  document.getElementById('handoff').hidden = canInstall;
+  document.getElementById('flash-link').textContent = COPY[lang][canInstall ? 'cta_flash' : 'cta_desktop'];
+  for (const link of document.querySelectorAll('[data-t="nav_demo"], [data-t="cta_demo"], .demo-preview')) link.href = './demo/?lang=' + lang;
   document.getElementById('lang-toggle').textContent = lang === 'zh' ? 'EN' : '中文';
+  document.querySelector('.demo-preview source').srcset = './iphone-' + lang + '.jpg';
+  const preview = document.querySelector('.demo-preview img');
+  preview.src = './iphone-pair-' + lang + '.jpg';
+  preview.alt = COPY[lang].preview_alt;
+  document.getElementById('setup-guide').href = lang === 'zh'
+    ? 'https://github.com/LouDylan/MapinBox/blob/main/docs/guide.zh-CN.md#配对-iphone'
+    : 'https://github.com/LouDylan/MapinBox/blob/main/docs/guide.md#pair-iphone';
   for (const el of document.querySelectorAll('[data-t]')) {
     const key = el.getAttribute('data-t');
     if (COPY[lang][key]) el.textContent = COPY[lang][key];
@@ -165,45 +287,80 @@ function applyLang() {
 }
 
 function updateFlasher() {
+  updatePairing();
   const info = meta.boards && meta.boards[selectedBoard];
   const btn = document.getElementById('install-button');
   const fallback = document.getElementById('flash-fallback');
-  if (info && info.manifest) {
-    btn.setAttribute('manifest', info.manifest);
-    btn.hidden = false;
-    fallback.hidden = true;
-  } else {
-    btn.hidden = true;
-    fallback.hidden = false;
-  }
+  const pill = document.getElementById('version-pill');
+  const valid = info?.manifest === './firmware/manifest-' + selectedBoard + '.json' && typeof info.version === 'string';
+  pill.textContent = valid ? 'v' + info.version : (lang === 'zh' ? '演示版 v' : 'Demo v') + meta.version;
+  const reason = releaseState || (!valid ? 'no_release_yet' : canInstall ? installerState : '');
+  btn.hidden = !canInstall || !!reason;
+  document.getElementById('install-next').hidden = btn.hidden;
+  if (btn.hidden) btn.removeAttribute('manifest');
+  else btn.setAttribute('manifest', info.manifest);
+  fallback.hidden = !reason;
+  if (reason) document.getElementById('fallback-text').textContent = COPY[lang][reason];
 }
+
+document.getElementById('copy-link').onclick = async () => {
+  const link = document.getElementById('setup-url');
+  try {
+    await navigator.clipboard.writeText(setupUrl);
+    document.getElementById('copy-status').textContent = COPY[lang].link_copied;
+    link.hidden = true;
+  } catch {
+    link.href = link.textContent = setupUrl;
+    link.hidden = false;
+    document.getElementById('copy-status').textContent = COPY[lang].copy_manual;
+  }
+};
+window.addEventListener('pageshow', event => {
+  if (event.persisted) { lang = preferredLanguage(); applyLang(); updateFlasher(); }
+});
 
 document.getElementById('lang-toggle').onclick = () => {
   lang = lang === 'zh' ? 'en' : 'zh';
-  localStorage.setItem('mappin_site_lang', lang);
+  try { localStorage.setItem('mapinbox_lang', lang === 'zh' ? 'zh-CN' : 'en'); } catch {}
   applyLang();
+  updateFlasher();
 };
 
 for (const label of document.querySelectorAll('.board-option')) {
-  label.addEventListener('click', () => {
+  label.querySelector('input').addEventListener('change', () => {
+    document.getElementById('flash-result').hidden = true;
     selectedBoard = label.dataset.board;
     for (const item of document.querySelectorAll('.board-option')) {
       item.classList.toggle('selected', item.dataset.board === selectedBoard);
     }
-    label.querySelector('input').checked = true;
     updateFlasher();
   });
 }
 
 applyLang();
-fetch('./release-meta.json', { cache: 'no-store' })
-  .then(r => r.ok ? r.json() : meta)
+updateFlasher();
+if (canInstall) {
+  const timeout = setTimeout(() => { installerState = 'install_error'; updateFlasher(); }, 12000);
+  import('https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module')
+    .then(() => customElements.whenDefined('esp-web-install-button'))
+    .then(() => { installerState = ''; })
+    .catch(() => { installerState = 'install_error'; })
+    .finally(() => { clearTimeout(timeout); updateFlasher(); });
+}
+const controller = new AbortController();
+const timeout = setTimeout(() => controller.abort(), 12000);
+fetch('./release-meta.json', { cache: 'no-store', signal: controller.signal })
+  .then(r => r.ok ? r.json() : null)
   .then(data => {
+    if (!data?.boards || typeof data.boards !== 'object' || Array.isArray(data.boards) || !data.version) {
+      releaseState = 'meta_error';
+      return;
+    }
     meta = data;
-    if (meta.version) document.getElementById('version-pill').textContent = 'v' + meta.version;
-    updateFlasher();
+    releaseState = '';
   })
-  .catch(() => updateFlasher());
+  .catch(() => { releaseState = 'meta_error'; })
+  .finally(() => { clearTimeout(timeout); updateFlasher(); });
 </script>
 </body>
 </html>

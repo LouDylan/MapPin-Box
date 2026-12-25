@@ -1,8 +1,8 @@
 use crate::{
     app::App,
     bluetooth::{self, Endpoint},
-    iphone::{PhoneInfo, SavedPairing},
     iphone_session::spawn_worker,
+    pairing_store::{PhoneInfo, SavedPairing},
     sdk::{self, EspError},
 };
 use idevice::remote_pairing::{PairableHost, PairableHostInfo, RpPairingFile, RpPairingSocket};
@@ -87,11 +87,11 @@ fn finish(app: &App, result: Result<()>) {
     if let Ok(mut attempt) = ATTEMPT.lock() {
         attempt.stage = match result {
             Ok(()) => {
-                log::info!("MAPPIN_BT_PAIR_DONE");
+                log::info!("MAPINBOX_BT_PAIR_DONE");
                 Stage::Done
             }
             Err(error) => {
-                log::warn!("MAPPIN_BT_PAIR_FAILED: {error}");
+                log::warn!("MAPINBOX_BT_PAIR_FAILED: {error}");
                 Stage::Failed {
                     message: error.to_string(),
                 }
@@ -116,7 +116,7 @@ struct Advertisement(CString);
 
 impl Advertisement {
     fn start(id: &str, info: &PairableHostInfo, ip: Ipv4Addr, port: u16) -> Result<Self> {
-        let hostname = CString::new(format!("mappin-bt-{}", &id[..8]))?;
+        let hostname = CString::new(format!("mapinbox-bt-{}", &id[..8]))?;
         let instance = CString::new(id)?;
         let txt = info
             .mdns_txt_records(id)
@@ -160,7 +160,7 @@ impl Drop for Advertisement {
         if let Err(error) =
             EspError::convert(unsafe { sdk::mdns_delegate_hostname_remove(self.0.as_ptr()) })
         {
-            log::warn!("MAPPIN_BT_PAIR_ADVERTISEMENT_REMOVE_FAILED: {error}");
+            log::warn!("MAPINBOX_BT_PAIR_ADVERTISEMENT_REMOVE_FAILED: {error}");
         }
     }
 }
@@ -173,12 +173,12 @@ async fn accept(endpoint: Endpoint) -> Result<SavedPairing> {
     let mut record = RpPairingFile::generate(&seed);
     record.identifier.make_ascii_uppercase();
     let id = record.identifier();
-    let name = format!("MapPin-Box {}", &id[..4]);
+    let name = format!("MapinBox {}", &id[..4]);
     let info = PairableHostInfo::generate(&name, "Mac17,7");
     let port = listener.local_addr()?.port();
     let _advertisement = Advertisement::start(id, &info, endpoint.local, port)?;
     ATTEMPT.lock().map_err(|_| "配对状态暂不可用")?.stage = Stage::Waiting { name: name.clone() };
-    log::info!("MAPPIN_BT_PAIR_WAITING port={port} name={name}");
+    log::info!("MAPINBOX_BT_PAIR_WAITING port={port} name={name}");
 
     let handshake = async {
         let stream = loop {
@@ -187,13 +187,13 @@ async fn accept(endpoint: Endpoint) -> Result<SavedPairing> {
                 break stream;
             }
         };
-        log::info!("MAPPIN_BT_PAIR_CONNECTED");
+        log::info!("MAPINBOX_BT_PAIR_CONNECTED");
         let mut host = PairableHost::new(RpPairingSocket::new_device(stream), info);
         let phone = host
             .accept(&mut record, |code| async move {
                 if let Ok(mut attempt) = ATTEMPT.lock() {
                     attempt.stage = Stage::Pin { name, code };
-                    log::info!("MAPPIN_BT_PAIR_CODE_READY");
+                    log::info!("MAPINBOX_BT_PAIR_CODE_READY");
                 }
             })
             .await?;
